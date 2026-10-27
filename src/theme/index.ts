@@ -1,0 +1,10 @@
+import { useTheme } from 'react-native-paper';
+
+import type { AppTheme } from './theme';
+
+export { darkTheme, lightTheme, withAlpha, type AppTheme } from './theme';
+export { buildNavigationTheme } from './navigation';
+export { icons, medicineTypeIcons, type IconKey, type IconName } from './icons';
+export { PHOTO_VIEWER_BACKGROUND, QR_TILE, type TypeScaleToken } from './tokens';
+
+export const useAppTheme = (): AppTheme => useTheme<AppTheme>();

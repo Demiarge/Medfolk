@@ -1,0 +1,76 @@
+import type MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
+import type { ComponentProps } from 'react';
+
+import type { MedicineType } from '@/domain/constants';
+
+export type IconName = ComponentProps<typeof MaterialCommunityIcons>['name'];
+
+export const icons = {
+  morning: 'weather-sunset-up',
+  noon: 'white-balance-sunny',
+  evening: 'weather-sunset-down',
+  night: 'weather-night',
+  asNeeded: 'medical-bag',
+  meal: 'silverware-fork-knife',
+  taken: 'check-circle',
+  missed: 'alert-circle',
+  due: 'clock-alert-outline',
+  upcoming: 'clock-outline',
+  skipped: 'skip-next-circle-outline',
+  tabToday: 'home',
+  tabTodayInactive: 'home-outline',
+  tabCalendar: 'calendar-month',
+  tabCalendarInactive: 'calendar-month-outline',
+  tabMedicines: 'pill-multiple',
+  tabMedicinesInactive: 'pill-multiple',
+  tabSpending: 'wallet',
+  tabSpendingInactive: 'wallet-outline',
+  price: 'tag-outline',
+  pharmacy: 'store-outline',
+  location: 'map-marker-outline',
+  lowestPrice: 'tag-arrow-down-outline',
+  taka: 'currency-bdt',
+  addPhoto: 'camera-plus-outline',
+  photos: 'image-multiple-outline',
+  stock: 'package-variant-closed',
+  doctor: 'stethoscope',
+  appointment: 'calendar-check-outline',
+  report: 'file-pdf-box',
+  notes: 'note-text-outline',
+  emergency: 'card-account-details-outline',
+  call: 'phone-outline',
+  sync: 'wifi-sync',
+  qr: 'qrcode',
+  qrScan: 'qrcode-scan',
+  phone: 'cellphone',
+  lock: 'lock-outline',
+  fingerprint: 'fingerprint',
+  backup: 'backup-restore',
+  export: 'database-export-outline',
+  settings: 'cog-outline',
+  profiles: 'account-multiple-outline',
+  chevronDown: 'chevron-down',
+  chevronLeft: 'chevron-left',
+  chevronRight: 'chevron-right',
+  back: 'arrow-left',
+  check: 'check',
+  close: 'close',
+  add: 'plus',
+  appearance: 'theme-light-dark',
+  about: 'information-outline',
+  radioOn: 'radiobox-marked',
+  radioOff: 'radiobox-blank',
+} as const satisfies Record<string, IconName>;
+
+export type IconKey = keyof typeof icons;
+
+export const medicineTypeIcons = {
+  tablet: 'pill',
+  capsule: 'pill',
+  syrup: 'bottle-tonic-outline',
+  injection: 'needle',
+  drops: 'eyedropper',
+  cream: 'lotion-outline',
+  spray: 'spray',
+  other: 'medication-outline',
+} as const satisfies Record<MedicineType, IconName>;
