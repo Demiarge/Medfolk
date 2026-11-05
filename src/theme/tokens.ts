@@ -75,6 +75,7 @@ export { PROFILE_COLORS, type ProfileColor } from '../domain/constants';
 
 // Photo viewer is black in both themes.
 export const PHOTO_VIEWER_BACKGROUND = '#000000';
+export const PHOTO_VIEWER_FOREGROUND = darkColors.onSurface;
 // Never invert the QR code; a lot of scanners can't read it.
 export const QR_TILE = { background: '#FFFFFF', foreground: '#000000' } as const;
 

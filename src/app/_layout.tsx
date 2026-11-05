@@ -6,19 +6,58 @@ import {
   useFonts,
 } from '@expo-google-fonts/inter';
 import { useMigrations } from 'drizzle-orm/expo-sqlite/migrator';
-import { Stack } from 'expo-router';
+import * as Notifications from 'expo-notifications';
+import { Stack, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { AppState, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
+import { setProfileFilter } from '@/components/ProfileSwitcher';
 import { StartupError } from '@/components/StartupError';
 import { db } from '@/db/client';
 import migrations from '@/db/migrations/migrations';
+import { handleReminderAction, refreshReminders, reminderProfileId } from '@/features/reminders';
 import { bootstrap } from '@/startup/bootstrap';
 import { AppThemeProvider } from '@/theme/AppThemeProvider';
 
 void SplashScreen.preventAutoHideAsync();
+
+function onReminderResponse(
+  response: Notifications.NotificationResponse,
+  router: ReturnType<typeof useRouter>,
+) {
+  if (response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
+    // Tapping the reminder opens Today for that profile.
+    const profileId = reminderProfileId(response);
+    if (profileId) setProfileFilter(profileId);
+    router.navigate('/');
+  } else {
+    void handleReminderAction(response);
+  }
+  void Notifications.clearLastNotificationResponseAsync();
+}
+
+function useReminderEvents(ready: boolean) {
+  // The hook's router, not the global one: after an activity recreation (e.g. a
+  // system font-size change) expo-router's global router stays unbound.
+  const router = useRouter();
+  useEffect(() => {
+    if (!ready) return;
+    const last = Notifications.getLastNotificationResponse();
+    if (last) onReminderResponse(last, router);
+    const responses = Notifications.addNotificationResponseReceivedListener((r) =>
+      onReminderResponse(r, router),
+    );
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void refreshReminders();
+    });
+    return () => {
+      responses.remove();
+      appState.remove();
+    };
+  }, [ready, router]);
+}
 
 type BootState = { status: 'pending' } | { status: 'ready' } | { status: 'failed'; error: Error };
 
@@ -57,6 +96,7 @@ export default function RootLayout() {
   useEffect(() => {
     if (ready) SplashScreen.hide();
   }, [ready]);
+  useReminderEvents(boot.status === 'ready');
 
   if (!ready) return null;
 
@@ -68,7 +108,10 @@ export default function RootLayout() {
         ) : (
           <Stack screenOptions={{ headerShown: false }}>
             <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="settings" />
+            <Stack.Screen
+              name="photos/[ownerId]"
+              options={{ animation: 'fade', presentation: 'fullScreenModal' }}
+            />
           </Stack>
         )}
       </AppThemeProvider>

@@ -10,6 +10,7 @@ type ListRowProps = {
   title: string;
   subtitle?: string;
   icon?: IconName;
+  leading?: ReactNode;
   trailing?: ReactNode;
   onPress?: () => void;
   role?: AccessibilityRole;
@@ -22,6 +23,7 @@ export function ListRow({
   title,
   subtitle,
   icon,
+  leading,
   trailing,
   onPress,
   role,
@@ -49,6 +51,7 @@ export function ListRow({
           borderBottomColor: theme.colors.outlineVariant,
         },
       ]}>
+      {leading}
       {icon ? <AppIcon name={icon} color={theme.colors.onSurfaceVariant} /> : null}
       <View style={styles.text}>
         <AppText variant="body-lg">{title}</AppText>

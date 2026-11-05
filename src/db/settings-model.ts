@@ -1,4 +1,12 @@
-import { APPEARANCES, type Appearance } from '@/domain/constants';
+import {
+  APPEARANCES,
+  DAY_SLOTS,
+  DEFAULT_SLOT_MINUTES,
+  type Appearance,
+  type DaySlot,
+} from '@/domain/constants';
+
+export type CurrencyStyle = 'symbol' | 'text';
 
 export type Settings = {
   appearance: Appearance;
@@ -6,6 +14,14 @@ export type Settings = {
   missedThresholdHours: number;
   snoozeMinutes: number;
   lowStockDays: number;
+  /** Slot times given to new profiles. */
+  defaultSlotMinutes: Record<DaySlot, number>;
+  /** '৳65' or 'Tk 65'. */
+  currencyStyle: CurrencyStyle;
+  /** 'all' or a profile id; remembered between launches. */
+  profileFilter: string;
+  /** The Xiaomi Autostart hint on Today was dismissed. */
+  autostartHintDone: boolean;
 };
 
 export type SettingKey = keyof Settings;
@@ -16,6 +32,10 @@ export const DEFAULT_SETTINGS: Settings = {
   missedThresholdHours: 2,
   snoozeMinutes: 10,
   lowStockDays: 5,
+  defaultSlotMinutes: DEFAULT_SLOT_MINUTES,
+  currencyStyle: 'symbol',
+  profileFilter: 'all',
+  autostartHintDone: false,
 };
 
 const isIntInRange = (min: number, max: number) => (v: unknown) =>
@@ -27,6 +47,13 @@ const validators: { [K in SettingKey]: (v: unknown) => v is Settings[K] } = {
   missedThresholdHours: (v): v is number => isIntInRange(1, 6)(v),
   snoozeMinutes: (v): v is number => isIntInRange(1, 60)(v),
   lowStockDays: (v): v is number => isIntInRange(0, 60)(v),
+  defaultSlotMinutes: (v): v is Record<DaySlot, number> =>
+    typeof v === 'object' &&
+    v !== null &&
+    DAY_SLOTS.every((slot) => isIntInRange(0, 24 * 60 - 1)((v as Record<string, unknown>)[slot])),
+  currencyStyle: (v): v is CurrencyStyle => v === 'symbol' || v === 'text',
+  profileFilter: (v): v is string => typeof v === 'string' && v.length > 0,
+  autostartHintDone: (v): v is boolean => typeof v === 'boolean',
 };
 
 export function isSettingKey(key: string): key is SettingKey {

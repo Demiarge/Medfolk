@@ -1,4 +1,4 @@
-import { router } from 'expo-router';
+import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
@@ -7,15 +7,19 @@ import { icons, useAppTheme } from '@/theme';
 
 import { AppText } from './AppText';
 import { IconButton } from './IconButton';
+import { ProfileSwitcher } from './ProfileSwitcher';
 
 type AppBarProps = {
   back?: boolean;
-  leading?: ReactNode;
+  showProfile?: boolean;
   showSettings?: boolean;
   divider?: boolean;
+  /** Extra icon buttons on the right, e.g. an overflow menu. */
+  actions?: ReactNode;
 };
 
-export function AppBar({ back, leading, showSettings, divider }: AppBarProps) {
+export function AppBar({ back, showProfile, showSettings, divider, actions }: AppBarProps) {
+  const router = useRouter();
   const theme = useAppTheme();
   return (
     <View
@@ -36,24 +40,27 @@ export function AppBar({ back, leading, showSettings, divider }: AppBarProps) {
             accessibilityLabel={strings.common.back}
             onPress={() => router.back()}
           />
+        ) : showProfile ? (
+          <ProfileSwitcher />
         ) : (
-          (leading ?? (
-            <AppText
-              variant="label-md"
-              style={{ paddingHorizontal: theme.spacing.sm }}
-              accessibilityRole="header">
-              {strings.appName}
-            </AppText>
-          ))
+          <AppText
+            variant="label-md"
+            style={{ paddingHorizontal: theme.spacing.sm }}
+            accessibilityRole="header">
+            {strings.appName}
+          </AppText>
         )}
       </View>
-      {showSettings ? (
-        <IconButton
-          icon={icons.settings}
-          accessibilityLabel={strings.common.settings}
-          onPress={() => router.push('/settings')}
-        />
-      ) : null}
+      <View style={styles.actions}>
+        {actions}
+        {showSettings ? (
+          <IconButton
+            icon={icons.settings}
+            accessibilityLabel={strings.common.settings}
+            onPress={() => router.push('/settings')}
+          />
+        ) : null}
+      </View>
     </View>
   );
 }
@@ -61,4 +68,5 @@ export function AppBar({ back, leading, showSettings, divider }: AppBarProps) {
 const styles = StyleSheet.create({
   bar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   leading: { flexDirection: 'row', alignItems: 'center', flexShrink: 1 },
+  actions: { flexDirection: 'row', alignItems: 'center' },
 });

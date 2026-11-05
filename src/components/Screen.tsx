@@ -1,5 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import {
+  KeyboardAvoidingView,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   View,
@@ -12,15 +14,24 @@ import { useAppTheme } from '@/theme';
 
 import { AppBar } from './AppBar';
 import { AppText } from './AppText';
+import { SnackbarHost } from './SnackbarHost';
 
 type ScreenProps = {
-  title: string;
+  title?: string;
   subtitle?: string;
   back?: boolean;
+  showProfile?: boolean;
   showSettings?: boolean;
+  actions?: ReactNode;
   // stack screens only; on tabs the nav bar already pads for the system bar
   padBottomInset?: boolean;
+  /** Pinned below the scroll view, above the keyboard (e.g. Save). */
+  footer?: ReactNode;
+  /** Drawn over the scroll view, e.g. a FAB. */
   overlay?: ReactNode;
+  scrollRef?: RefObject<ComponentRef<typeof ScrollView> | null>;
+  refreshing?: boolean;
+  onRefresh?: () => void;
   children?: ReactNode;
 };
 
@@ -28,14 +39,21 @@ export function Screen({
   title,
   subtitle,
   back,
+  showProfile,
   showSettings,
+  actions,
   padBottomInset,
+  footer,
   overlay,
+  scrollRef,
+  refreshing,
+  onRefresh,
   children,
 }: ScreenProps) {
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();
   const [scrolled, setScrolled] = useState(false);
+  const bottomInset = padBottomInset ? insets.bottom : 0;
 
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const next = event.nativeEvent.contentOffset.y > 0;
@@ -43,30 +61,58 @@ export function Screen({
   };
 
   return (
-    <View
+    <KeyboardAvoidingView
+      behavior="padding"
       style={[styles.page, { backgroundColor: theme.colors.background, paddingTop: insets.top }]}>
-      <AppBar back={back} showSettings={showSettings} divider={scrolled} />
+      <AppBar
+        back={back}
+        showProfile={showProfile}
+        showSettings={showSettings}
+        actions={actions}
+        divider={scrolled}
+      />
       <ScrollView
+        ref={scrollRef}
         onScroll={onScroll}
         scrollEventThrottle={32}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          onRefresh ? <RefreshControl refreshing={!!refreshing} onRefresh={onRefresh} /> : undefined
+        }
         contentContainerStyle={{
           paddingHorizontal: theme.spacing.base,
-          paddingBottom: theme.spacing.xxl + (padBottomInset ? insets.bottom : 0),
+          paddingBottom: theme.spacing.xxl + (footer ? 0 : bottomInset),
         }}>
-        <View style={{ marginBottom: theme.spacing.sm }}>
-          <AppText variant="headline-display" accessibilityRole="header">
-            {title}
-          </AppText>
-          {subtitle ? (
-            <AppText variant="body-md" tone="variant">
-              {subtitle}
+        {title ? (
+          <View style={{ marginBottom: theme.spacing.sm }}>
+            <AppText variant="headline-display" accessibilityRole="header">
+              {title}
             </AppText>
-          ) : null}
-        </View>
+            {subtitle ? (
+              <AppText variant="body-md" tone="variant">
+                {subtitle}
+              </AppText>
+            ) : null}
+          </View>
+        ) : null}
         {children}
       </ScrollView>
+      {footer ? (
+        <View
+          style={{
+            paddingHorizontal: theme.spacing.base,
+            paddingTop: theme.spacing.md,
+            paddingBottom: theme.spacing.md + bottomInset,
+            borderTopWidth: theme.sizes.stroke,
+            borderTopColor: theme.colors.outlineVariant,
+            backgroundColor: theme.colors.background,
+          }}>
+          {footer}
+        </View>
+      ) : null}
       {overlay}
-    </View>
+      <SnackbarHost />
+    </KeyboardAvoidingView>
   );
 }
 

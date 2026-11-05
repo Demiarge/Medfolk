@@ -54,6 +54,7 @@ export function NavBar({ state, descriptors, emitter, navigateToTab, insets }: B
                 minHeight: theme.sizes.navBar,
                 paddingTop: theme.spacing.md,
                 paddingBottom: theme.spacing.base,
+                paddingHorizontal: theme.spacing.xs,
                 gap: theme.spacing.xs,
               },
             ]}>
@@ -69,7 +70,14 @@ export function NavBar({ state, descriptors, emitter, navigateToTab, insets }: B
               ]}>
               {options.tabBarIcon?.({ focused, color, size: theme.sizes.icon })}
             </View>
-            <AppText variant="label-sm" style={[styles.label, { color }]}>
+            {/* Four fixed columns: at 2x system text the words wrapped mid-word and fell
+                off-screen, so cap the growth and shrink to fit one line. */}
+            <AppText
+              variant="label-sm"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              maxFontSizeMultiplier={1.5}
+              style={[styles.label, { color }]}>
               {label}
             </AppText>
           </Pressable>
