@@ -8,6 +8,7 @@ import {
   serializeClock,
   type ClockState,
 } from '@/sync/clock';
+import { parseHlc, receive } from '@/sync/hlc';
 
 import { db } from './client';
 import { DEVICE_ID_KEY } from './device';
@@ -82,9 +83,25 @@ export class Writer {
     return { ...this.meta(), deletedAt: this.now };
   }
 
+  /** local_seq for a row merged from another phone; its HLC stays as received. */
+  nextSeq(): number {
+    this.state = { ...this.state, seq: this.state.seq + 1 };
+    return this.state.seq;
+  }
+
+  /** Moves the clock past a remote HLC so later local edits sort after it. */
+  observe(remoteHlc: string): void {
+    this.state = { ...this.state, hlc: receive(this.state.hlc, parseHlc(remoteHlc), this.now) };
+  }
+
   get clockState(): ClockState {
     return this.state;
   }
+}
+
+export function currentDeviceId(): string {
+  initWriter();
+  return deviceId!;
 }
 
 /** Runs synced writes in one transaction and persists the clock with them. */

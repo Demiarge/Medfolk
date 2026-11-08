@@ -14,11 +14,13 @@ import { AppState, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { setProfileFilter } from '@/components/ProfileSwitcher';
+import { PairConfirm } from '@/components/PairConfirm';
 import { StartupError } from '@/components/StartupError';
 import { db } from '@/db/client';
 import migrations from '@/db/migrations/migrations';
 import { handleReminderAction, refreshReminders, reminderProfileId } from '@/features/reminders';
 import { bootstrap } from '@/startup/bootstrap';
+import { startWifiSync, stopWifiSync } from '@/sync/wifi';
 import { AppThemeProvider } from '@/theme/AppThemeProvider';
 
 void SplashScreen.preventAutoHideAsync();
@@ -49,8 +51,14 @@ function useReminderEvents(ready: boolean) {
     const responses = Notifications.addNotificationResponseReceivedListener((r) =>
       onReminderResponse(r, router),
     );
+    void startWifiSync();
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void refreshReminders();
+      if (state === 'active') {
+        void refreshReminders();
+        void startWifiSync();
+      } else if (state === 'background') {
+        stopWifiSync();
+      }
     });
     return () => {
       responses.remove();
@@ -114,6 +122,7 @@ export default function RootLayout() {
             />
           </Stack>
         )}
+        {failure ? null : <PairConfirm />}
       </AppThemeProvider>
     </GestureHandlerRootView>
   );

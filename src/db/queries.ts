@@ -6,6 +6,7 @@ import type { SlotTimes } from '@/domain/schedule';
 import { db } from './client';
 import { useDbQuery } from './live';
 import {
+  appointments,
   doseLogs,
   medicines,
   medicineSlots,
@@ -25,6 +26,7 @@ export type PriceEntry = typeof priceEntries.$inferSelect;
 export type Pharmacy = typeof pharmacies.$inferSelect;
 export type Photo = typeof photos.$inferSelect;
 export type DevicePrefs = typeof profileDevicePrefs.$inferSelect;
+export type Appointment = typeof appointments.$inferSelect;
 
 // Plain reads, shared by the hooks and by non-React code (reminders, background task).
 
@@ -74,6 +76,33 @@ export const read = {
       .where(and(sql`${doseLogs.scheduledDate} >= ${date}`, isNull(doseLogs.deletedAt)))
       .all(),
 
+  logsBetween: (from: string, to: string): DoseLog[] =>
+    db
+      .select()
+      .from(doseLogs)
+      .where(
+        and(
+          sql`${doseLogs.scheduledDate} >= ${from}`,
+          sql`${doseLogs.scheduledDate} <= ${to}`,
+          isNull(doseLogs.deletedAt),
+        ),
+      )
+      .all(),
+
+  appointmentsBetween: (fromMs: number, toMs: number): Appointment[] =>
+    db
+      .select()
+      .from(appointments)
+      .where(
+        and(
+          sql`${appointments.startsAt} >= ${fromMs}`,
+          sql`${appointments.startsAt} < ${toMs}`,
+          isNull(appointments.deletedAt),
+        ),
+      )
+      .orderBy(asc(appointments.startsAt))
+      .all(),
+
   devicePrefs: (): DevicePrefs[] => db.select().from(profileDevicePrefs).all(),
 };
 
@@ -99,6 +128,18 @@ export function useSlots(): MedicineSlot[] {
 
 export function useLogsOn(date: string): DoseLog[] {
   return useDbQuery([doseLogs], () => read.logsOn(date), date);
+}
+
+export function useLogsBetween(from: string, to: string): DoseLog[] {
+  return useDbQuery([doseLogs], () => read.logsBetween(from, to), `${from}|${to}`);
+}
+
+export function useAppointmentsBetween(fromMs: number, toMs: number): Appointment[] {
+  return useDbQuery(
+    [appointments],
+    () => read.appointmentsBetween(fromMs, toMs),
+    `${fromMs}|${toMs}`,
+  );
 }
 
 export function useDevicePrefs(): Map<string, DevicePrefs> {

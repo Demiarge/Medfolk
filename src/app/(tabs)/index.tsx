@@ -40,6 +40,7 @@ import { useReminderPermissions } from '@/hooks/use-reminder-permissions';
 import { useSettingsStore } from '@/state/settings-store';
 import { showSnackbar } from '@/state/ui-store';
 import { strings } from '@/strings';
+import { syncAll } from '@/sync/wifi';
 import { icons, medicineTypeIcons, type IconName } from '@/theme';
 
 const HOUR = 60 * 60 * 1000;
@@ -65,6 +66,7 @@ function haptic() {
 export default function TodayScreen() {
   const router = useRouter();
   const f = useFormatters();
+  const [pulling, setPulling] = useState(false);
   const now = useNow();
   const today = todayLocal(now);
   const { profile, profiles } = useProfileFilter();
@@ -331,7 +333,12 @@ export default function TodayScreen() {
       subtitle={subtitle}
       showProfile
       showSettings
-      scrollRef={scrollRef}>
+      scrollRef={scrollRef}
+      refreshing={pulling}
+      onRefresh={() => {
+        setPulling(true);
+        void syncAll().finally(() => setPulling(false));
+      }}>
       {remindersWanted && permissions.notifications === false ? (
         <Banner
           icon={icons.bellOff}

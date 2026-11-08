@@ -8,8 +8,11 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from 'react-native';
+import { ProgressBar } from 'react-native-paper';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useIsSyncing } from '@/state/sync-store';
+import { strings } from '@/strings';
 import { useAppTheme } from '@/theme';
 
 import { AppBar } from './AppBar';
@@ -53,6 +56,7 @@ export function Screen({
   const theme = useAppTheme();
   const insets = useSafeAreaInsets();
   const [scrolled, setScrolled] = useState(false);
+  const syncing = useIsSyncing();
   const bottomInset = padBottomInset ? insets.bottom : 0;
 
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -71,6 +75,14 @@ export function Screen({
         actions={actions}
         divider={scrolled}
       />
+      {syncing ? (
+        <ProgressBar
+          indeterminate
+          color={theme.colors.primary}
+          style={{ height: theme.sizes.doseBar, backgroundColor: theme.colors.surfaceVariant }}
+          accessibilityLabel={strings.sync.syncing}
+        />
+      ) : null}
       <ScrollView
         ref={scrollRef}
         onScroll={onScroll}

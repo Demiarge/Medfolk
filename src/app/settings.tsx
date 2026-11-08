@@ -18,6 +18,8 @@ import {
   requestNotifications,
   setupNotifications,
 } from '@/features/reminders';
+import { BackupSettings } from '@/features/BackupSettings';
+import { SyncSettings } from '@/features/SyncSettings';
 import { useReminderPermissions } from '@/hooks/use-reminder-permissions';
 import { useSettingsStore } from '@/state/settings-store';
 import { strings } from '@/strings';
@@ -64,6 +66,8 @@ export default function SettingsScreen() {
         title={strings.profiles.add}
         onPress={() => router.push('/profile/new')}
       />
+
+      <SyncSettings />
 
       <GroupTitle>{strings.settings.appearance}</GroupTitle>
       {APPEARANCE_ROWS.map((row, index) => {
@@ -202,6 +206,8 @@ export default function SettingsScreen() {
           />
         </ChipRow>
       </FormSection>
+
+      <BackupSettings />
 
       <GroupTitle>{strings.settings.about}</GroupTitle>
       <ListRow

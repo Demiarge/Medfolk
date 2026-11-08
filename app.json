@@ -7,9 +7,7 @@
     "icon": "./assets/images/icon.png",
     "scheme": "medfolk",
     "userInterfaceStyle": "automatic",
-    "platforms": [
-      "android"
-    ],
+    "platforms": ["android"],
     "backgroundColor": "#FFFFFF",
     "android": {
       "package": "com.medfolk.app",
@@ -30,9 +28,7 @@
         "android.permission.READ_MEDIA_AUDIO",
         "android.permission.ACCESS_BACKGROUND_LOCATION"
       ],
-      "permissions": [
-        "android.permission.SCHEDULE_EXACT_ALARM"
-      ]
+      "permissions": ["android.permission.SCHEDULE_EXACT_ALARM"]
     },
     "plugins": [
       "expo-router",
@@ -76,6 +72,15 @@
         {
           "isAndroidBackgroundLocationEnabled": false,
           "isAndroidForegroundServiceEnabled": false
+        }
+      ],
+      "expo-secure-store",
+      "expo-sharing",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Medfolk uses the camera to photograph medicines and to scan the pairing code of another phone.",
+          "recordAudioAndroid": false
         }
       ]
     ],

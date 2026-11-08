@@ -11,6 +11,7 @@ type ConfirmDialogProps = {
   title: string;
   body?: string;
   confirmLabel: string;
+  cancelLabel?: string;
   destructive?: boolean;
   onConfirm: () => void;
   onDismiss: () => void;
@@ -23,6 +24,7 @@ export function ConfirmDialog({
   title,
   body,
   confirmLabel,
+  cancelLabel,
   destructive,
   onConfirm,
   onDismiss,
@@ -57,7 +59,11 @@ export function ConfirmDialog({
           </AppText>
           {body ? <AppText variant="body-lg">{body}</AppText> : null}
           <View style={[styles.actions, { gap: theme.spacing.sm }]}>
-            <AppButton variant="text" label={strings.common.cancel} onPress={onDismiss} />
+            <AppButton
+              variant="text"
+              label={cancelLabel ?? strings.common.cancel}
+              onPress={onDismiss}
+            />
             <AppButton
               variant={destructive ? 'destructive' : 'text'}
               label={confirmLabel}

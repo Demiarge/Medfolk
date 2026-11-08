@@ -13,14 +13,18 @@ const JPEG_QUALITY = 0.7;
 
 export type PickedPhoto = { uri: string; width: number; height: number };
 
-function photosDir(): Directory {
+export function photosDirectory(): Directory {
   const dir = new Directory(Paths.document, 'photos');
   if (!dir.exists) dir.create({ intermediates: true });
   return dir;
 }
 
+export function photoFile(fileName: string): File {
+  return new File(Paths.document, 'photos', fileName);
+}
+
 export function photoUri(fileName: string): string {
-  return new File(Paths.document, 'photos', fileName).uri;
+  return photoFile(fileName).uri;
 }
 
 export type PickResult = PickedPhoto | 'cancelled' | 'denied';
@@ -59,8 +63,8 @@ export async function savePhoto({ picked, ownerType, ownerId, profileId }: SaveP
 
   const id = randomUUID();
   const fileName = `${id}.jpg`;
-  const target = new File(photosDir(), fileName);
-  new File(saved.uri).move(target);
+  const target = new File(photosDirectory(), fileName);
+  await new File(saved.uri).move(target);
 
   addPhotoRow({
     id,
@@ -77,6 +81,6 @@ export async function savePhoto({ picked, ownerType, ownerId, profileId }: SaveP
 
 export function deletePhoto(photo: Photo) {
   deletePhotoRow(photo.id);
-  const file = new File(photosDir(), photo.fileName);
+  const file = new File(photosDirectory(), photo.fileName);
   if (file.exists) file.delete();
 }

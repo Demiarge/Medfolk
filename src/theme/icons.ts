@@ -35,6 +35,8 @@ export const icons = {
   stock: 'package-variant-closed',
   doctor: 'stethoscope',
   appointment: 'calendar-check-outline',
+  courseEnd: 'flag-checkered',
+  refill: 'package-variant',
   report: 'file-pdf-box',
   notes: 'note-text-outline',
   emergency: 'card-account-details-outline',
