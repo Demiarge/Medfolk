@@ -1,0 +1,5 @@
+<resources>
+  <!-- Shown in the launcher's widget picker; the widget's own text comes from the app. -->
+  <string name="medfolk_widget_label">Medfolk next doses</string>
+  <string name="medfolk_widget_empty">Open Medfolk to show your next doses.</string>
+</resources>

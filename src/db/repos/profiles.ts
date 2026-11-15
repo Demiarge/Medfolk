@@ -7,6 +7,9 @@ import { normalizeName } from '@/domain/text';
 
 import { db } from '../client';
 import {
+  appointments,
+  doctors,
+  emergencyInfo,
   medicines,
   medicineSlots,
   profileDevicePrefs,
@@ -124,7 +127,28 @@ export function deleteProfile(id: string) {
         w.tx.update(medicineSlots).set(w.deleted()).where(eq(medicineSlots.id, slot.id)).run();
       }
     }
+    for (const table of [doctors, appointments, emergencyInfo]) {
+      const rows = w.tx
+        .select({ id: table.id })
+        .from(table)
+        .where(and(eq(table.profileId, id), isNull(table.deletedAt)))
+        .all();
+      for (const row of rows) w.tx.update(table).set(w.deleted()).where(eq(table.id, row.id)).run();
+    }
   });
+}
+
+/** Device-only switches for one profile, created on first change. */
+export function setDevicePref(
+  profileId: string,
+  key: 'missedDoseAlerts' | 'calendarExport',
+  on: boolean,
+) {
+  db.insert(profileDevicePrefs)
+    .values({ profileId, [key]: on })
+    .onConflictDoUpdate({ target: profileDevicePrefs.profileId, set: { [key]: on } })
+    .run();
+  notifyDataWritten();
 }
 
 export function setRemindOnDevice(profileId: string, on: boolean) {

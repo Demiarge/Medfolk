@@ -3,12 +3,14 @@ import { useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { AppButton } from '@/components/AppButton';
+import { AppIcon } from '@/components/AppIcon';
 import { AppText } from '@/components/AppText';
 import { Avatar } from '@/components/Avatar';
 import { ColorSwatches } from '@/components/ColorSwatches';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { EmptyState } from '@/components/EmptyState';
 import { FormSection, SwitchRow, TimeField } from '@/components/Fields';
+import { IconButton } from '@/components/IconButton';
 import { ListRow } from '@/components/ListRow';
 import { PhotoStrip } from '@/components/PhotoStrip';
 import { setProfileFilter } from '@/components/ProfileSwitcher';
@@ -16,10 +18,24 @@ import { Screen } from '@/components/Screen';
 import { Sheet } from '@/components/Sheet';
 import { TextField } from '@/components/TextField';
 import { DAY_SLOTS } from '@/domain/constants';
+import { todayLocal } from '@/domain/dates';
 import { slotMinute } from '@/domain/schedule';
 import { useDevicePrefs, useMedicines, useProfiles, useSlotTimes } from '@/db/queries';
-import { deleteProfile, setRemindOnDevice, setSlotTime, updateProfile } from '@/db/repos/profiles';
+import { useAppointments, useDoctors, useEmergency } from '@/db/repos/care';
+import {
+  deleteProfile,
+  setDevicePref,
+  setRemindOnDevice,
+  setSlotTime,
+  updateProfile,
+} from '@/db/repos/profiles';
+import { toggleCalendarExport } from '@/features/calendar-export';
+import { dial } from '@/features/CareForms';
 import { requestNotifications } from '@/features/reminders';
+import { shareDoctorReport } from '@/features/report';
+import { formatRelativeDate, useFormatters } from '@/format';
+import { useNow } from '@/hooks/use-now';
+import { showSnackbar } from '@/state/ui-store';
 import { strings } from '@/strings';
 import { icons, useAppTheme } from '@/theme';
 
@@ -69,6 +85,19 @@ export default function ProfileScreen() {
   const prefs = useDevicePrefs().get(id);
   const [renaming, setRenaming] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [making, setMaking] = useState(false);
+  const f = useFormatters();
+  const now = useNow();
+  const doctors = useDoctors(id);
+  const upcoming = useAppointments(id).filter((a) => a.startsAt >= now - 60 * 60 * 1000);
+  const emergency = useEmergency(id);
+  const emergencySummary =
+    [
+      emergency?.bloodGroup,
+      emergency?.allergies ? `${strings.care.allergies}: ${emergency.allergies}` : null,
+    ]
+      .filter(Boolean)
+      .join(' · ') || strings.care.emergencyEmpty;
 
   if (!profile) {
     return (
@@ -112,6 +141,129 @@ export default function ProfileScreen() {
           if (on) void requestNotifications();
         }}
       />
+      <SwitchRow
+        icon={icons.missed}
+        title={strings.alerts.toggle}
+        subtitle={strings.alerts.hint}
+        value={prefs?.missedDoseAlerts ?? false}
+        onValueChange={(on) => {
+          setDevicePref(profile.id, 'missedDoseAlerts', on);
+          if (on) void requestNotifications();
+        }}
+      />
+      <SwitchRow
+        icon={icons.date}
+        title={strings.calendarExport.toggle}
+        subtitle={strings.calendarExport.hint}
+        value={prefs?.calendarExport ?? false}
+        onValueChange={(on) => void toggleCalendarExport(profile.id, on)}
+      />
+
+      <FormSection title={strings.care.emergency}>
+        <ListRow
+          icon={icons.emergency}
+          title={strings.care.emergency}
+          subtitle={emergencySummary}
+          trailing={<AppIcon name={icons.chevronRight} color={theme.colors.onSurfaceVariant} />}
+          onPress={() =>
+            router.push({ pathname: '/emergency/[profileId]', params: { profileId: profile.id } })
+          }
+        />
+        {emergency?.contactPhone ? (
+          <AppButton
+            variant="secondary"
+            icon={icons.call}
+            label={strings.care.callContact(emergency.contactName ?? emergency.contactPhone)}
+            onPress={() => dial(emergency.contactPhone!)}
+            fullWidth
+          />
+        ) : null}
+      </FormSection>
+
+      <FormSection title={strings.care.appointments}>
+        {upcoming.length === 0 ? (
+          <AppText variant="body-md" tone="variant">
+            {strings.care.noAppointments}
+          </AppText>
+        ) : (
+          upcoming.map((a) => {
+            const doctor = doctors.find((d) => d.id === a.doctorId);
+            return (
+              <ListRow
+                key={a.id}
+                icon={icons.appointment}
+                title={doctor ? strings.care.visitWith(doctor.name) : strings.care.visit}
+                subtitle={`${formatRelativeDate(todayLocal(a.startsAt))}, ${f.clock(a.startsAt)}`}
+                onPress={() =>
+                  router.push({
+                    pathname: '/appointment/[id]',
+                    params: { id: a.id, profileId: profile.id },
+                  })
+                }
+                divider
+              />
+            );
+          })
+        )}
+        <AppButton
+          variant="text"
+          icon={icons.add}
+          label={strings.care.addAppointment}
+          onPress={() =>
+            router.push({ pathname: '/appointment/new', params: { profileId: profile.id } })
+          }
+        />
+      </FormSection>
+
+      <FormSection title={strings.care.doctors}>
+        {doctors.map((d) => (
+          <ListRow
+            key={d.id}
+            icon={icons.doctor}
+            title={d.name}
+            subtitle={[d.specialty, d.phone].filter(Boolean).join(' · ') || undefined}
+            trailing={
+              d.phone ? (
+                <IconButton
+                  icon={icons.call}
+                  accessibilityLabel={strings.care.call(d.name)}
+                  onPress={() => dial(d.phone!)}
+                />
+              ) : undefined
+            }
+            onPress={() =>
+              router.push({
+                pathname: '/doctor/[id]',
+                params: { id: d.id, profileId: profile.id },
+              })
+            }
+            divider
+          />
+        ))}
+        <AppButton
+          variant="text"
+          icon={icons.add}
+          label={strings.care.addDoctor}
+          onPress={() =>
+            router.push({ pathname: '/doctor/new', params: { profileId: profile.id } })
+          }
+        />
+      </FormSection>
+
+      <FormSection title={strings.report.title}>
+        <ListRow
+          icon={icons.report}
+          title={making ? strings.report.making : strings.report.title}
+          subtitle={strings.report.hint}
+          onPress={() => {
+            if (making) return;
+            setMaking(true);
+            shareDoctorReport(profile.id)
+              .catch(() => showSnackbar(strings.report.failed))
+              .finally(() => setMaking(false));
+          }}
+        />
+      </FormSection>
 
       <FormSection title={strings.profiles.doseTimes}>
         {DAY_SLOTS.map((slot) => (

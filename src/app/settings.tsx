@@ -18,6 +18,7 @@ import {
   requestNotifications,
   setupNotifications,
 } from '@/features/reminders';
+import { AppLockSettings, WidgetSettings } from '@/features/AppLockUI';
 import { BackupSettings } from '@/features/BackupSettings';
 import { SyncSettings } from '@/features/SyncSettings';
 import { useReminderPermissions } from '@/hooks/use-reminder-permissions';
@@ -208,6 +209,10 @@ export default function SettingsScreen() {
       </FormSection>
 
       <BackupSettings />
+
+      <AppLockSettings />
+
+      <WidgetSettings />
 
       <GroupTitle>{strings.settings.about}</GroupTitle>
       <ListRow

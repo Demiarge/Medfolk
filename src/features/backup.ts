@@ -32,6 +32,9 @@ import { photosDirectory } from './photos';
 import { refreshReminders } from './reminders';
 
 const DATA_FILE = 'data.json';
+// The lock belongs to this phone and its PIN; a backup must never switch it on elsewhere.
+const PHONE_ONLY_SETTINGS = new Set(['appLock', 'appLockBiometric']);
+const backedUpSetting = (key: string) => isSettingKey(key) && !PHONE_ONLY_SETTINGS.has(key);
 const TABLE_NAMES = Object.keys(SYNCED_TABLES) as SyncedTableName[];
 
 function freshDir(name: string): Directory {
@@ -56,7 +59,7 @@ export async function exportBackup(): Promise<'shared' | 'unavailable'> {
     schema: SYNC_SCHEMA_VERSION,
     createdAt: Date.now(),
     deviceName: me.name,
-    isSettingKey,
+    isSettingKey: backedUpSetting,
   });
 
   const staging = freshDir('backup-staging');
@@ -153,7 +156,7 @@ export async function restoreBackup(picked: Extract<PickedBackup, { ok: true }>)
         .run();
     }
     for (const s of backup.settings) {
-      if (!isSettingKey(s.key)) continue;
+      if (!backedUpSetting(s.key)) continue;
       w.tx
         .insert(appSettings)
         .values(s)

@@ -142,6 +142,12 @@ export function useAppointmentsBetween(fromMs: number, toMs: number): Appointmen
   );
 }
 
+export function useAllPrices(): PriceEntry[] {
+  return useDbQuery([priceEntries], () =>
+    db.select().from(priceEntries).where(isNull(priceEntries.deletedAt)).all(),
+  );
+}
+
 export function useDevicePrefs(): Map<string, DevicePrefs> {
   return useDbQuery(
     [profileDevicePrefs],
@@ -171,47 +177,49 @@ export function useAsNeededLastTaken(): Map<string, { id: string; takenAt: numbe
 export type StockTotals = { added: number; taken: number };
 
 /** Purchases and taken doses since each medicine's hand count. */
+export function readStockTotals(): Map<string, StockTotals> {
+  const taken = db
+    .select({ medicineId: doseLogs.medicineId, total: sql<number>`sum(${doseLogs.amount})` })
+    .from(doseLogs)
+    .innerJoin(medicines, eq(medicines.id, doseLogs.medicineId))
+    .where(
+      and(
+        eq(doseLogs.status, 'taken'),
+        isNull(doseLogs.deletedAt),
+        isNotNull(medicines.stockCountedAt),
+        gt(doseLogs.takenAt, medicines.stockCountedAt),
+      ),
+    )
+    .groupBy(doseLogs.medicineId)
+    .all();
+  const added = db
+    .select({
+      medicineId: priceEntries.medicineId,
+      total: sql<number>`sum(${priceEntries.stockAdded})`,
+    })
+    .from(priceEntries)
+    .innerJoin(medicines, eq(medicines.id, priceEntries.medicineId))
+    .where(
+      and(
+        isNull(priceEntries.deletedAt),
+        isNotNull(medicines.stockCountedAt),
+        gt(priceEntries.createdAt, medicines.stockCountedAt),
+      ),
+    )
+    .groupBy(priceEntries.medicineId)
+    .all();
+  const map = new Map<string, StockTotals>();
+  for (const row of taken) map.set(row.medicineId, { added: 0, taken: row.total ?? 0 });
+  for (const row of added) {
+    const entry = map.get(row.medicineId) ?? { added: 0, taken: 0 };
+    entry.added = row.total ?? 0;
+    map.set(row.medicineId, entry);
+  }
+  return map;
+}
+
 export function useStockTotals(): Map<string, StockTotals> {
-  return useDbQuery([medicines, doseLogs, priceEntries], () => {
-    const taken = db
-      .select({ medicineId: doseLogs.medicineId, total: sql<number>`sum(${doseLogs.amount})` })
-      .from(doseLogs)
-      .innerJoin(medicines, eq(medicines.id, doseLogs.medicineId))
-      .where(
-        and(
-          eq(doseLogs.status, 'taken'),
-          isNull(doseLogs.deletedAt),
-          isNotNull(medicines.stockCountedAt),
-          gt(doseLogs.takenAt, medicines.stockCountedAt),
-        ),
-      )
-      .groupBy(doseLogs.medicineId)
-      .all();
-    const added = db
-      .select({
-        medicineId: priceEntries.medicineId,
-        total: sql<number>`sum(${priceEntries.stockAdded})`,
-      })
-      .from(priceEntries)
-      .innerJoin(medicines, eq(medicines.id, priceEntries.medicineId))
-      .where(
-        and(
-          isNull(priceEntries.deletedAt),
-          isNotNull(medicines.stockCountedAt),
-          gt(priceEntries.createdAt, medicines.stockCountedAt),
-        ),
-      )
-      .groupBy(priceEntries.medicineId)
-      .all();
-    const map = new Map<string, StockTotals>();
-    for (const row of taken) map.set(row.medicineId, { added: 0, taken: row.total ?? 0 });
-    for (const row of added) {
-      const entry = map.get(row.medicineId) ?? { added: 0, taken: 0 };
-      entry.added = row.total ?? 0;
-      map.set(row.medicineId, entry);
-    }
-    return map;
-  });
+  return useDbQuery([medicines, doseLogs, priceEntries], readStockTotals);
 }
 
 export function usePrices(medicineId: string): PriceEntry[] {

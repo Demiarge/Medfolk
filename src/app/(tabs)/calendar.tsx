@@ -10,11 +10,13 @@ import { Avatar } from '@/components/Avatar';
 import { ChipRow, FilterChip } from '@/components/Chips';
 import { EmptyState } from '@/components/EmptyState';
 import { IconButton } from '@/components/IconButton';
+import { ListRow } from '@/components/ListRow';
 import { setProfileFilter, useProfileFilter } from '@/components/ProfileSwitcher';
 import { Screen } from '@/components/Screen';
 import { StatusChip, type ChipKind } from '@/components/StatusChip';
 import {
   dayStatus,
+  daysLeftByMedicine,
   firstOfMonth,
   lastOfMonth,
   medicineEvents,
@@ -28,9 +30,7 @@ import {
   type YearMonth,
 } from '@/domain/calendar';
 import { addDays, atLocal, localDateToDate, todayLocal, type LocalDate } from '@/domain/dates';
-import { dailyAmount } from '@/domain/dose';
 import { dosesForDate, doseState, type DoseState, type ScheduledDose } from '@/domain/schedule';
-import { daysLeft } from '@/domain/stock';
 import {
   useAppointmentsBetween,
   useLogsBetween,
@@ -40,9 +40,11 @@ import {
   useStockTotals,
   type Medicine,
 } from '@/db/queries';
+import { shareIcs } from '@/features/calendar-export';
 import { doseText, formatLongDate, medicineTitle, useFormatters } from '@/format';
 import { useNow } from '@/hooks/use-now';
 import { useSettingsStore } from '@/state/settings-store';
+import { showSnackbar } from '@/state/ui-store';
 import { strings } from '@/strings';
 import { icons, useAppTheme, type AppTheme, type IconName } from '@/theme';
 
@@ -105,15 +107,7 @@ export default function CalendarScreen() {
 
   const days = useMemo(() => {
     const logById = new Map(logs.map((l) => [l.id, l]));
-    const left = new Map<string, number>();
-    for (const m of visibleMeds) {
-      if (m.stockQty == null || m.doseUnit === 'use' || m.asNeeded) continue;
-      const t = totals.get(m.id);
-      const stock = m.stockQty + (t?.added ?? 0) - (t?.taken ?? 0);
-      const perDay = dailyAmount(slots.filter((s) => s.medicineId === m.id).map((s) => s.amount));
-      const d = daysLeft(stock, perDay);
-      if (d != null) left.set(m.id, d);
-    }
+    const left = daysLeftByMedicine(visibleMeds, slots, totals);
     const events = medicineEvents(visibleMeds, left, today, from, to);
     for (const a of appointments) {
       if (profile && a.profileId !== profile.id) continue;
@@ -445,6 +439,18 @@ export default function CalendarScreen() {
           })}
         </View>
       ) : null}
+      <View style={{ marginTop: theme.spacing.xl }}>
+        <ListRow
+          icon={icons.export}
+          title={strings.calendarExport.exportIcs}
+          subtitle={strings.calendarExport.exportIcsHint}
+          onPress={() =>
+            void shareIcs(profile?.id).then(
+              (r) => r === 'empty' && showSnackbar(strings.calendarExport.nothing),
+            )
+          }
+        />
+      </View>
     </Screen>
   );
 }

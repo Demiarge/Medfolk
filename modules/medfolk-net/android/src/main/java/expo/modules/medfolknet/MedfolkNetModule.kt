@@ -34,6 +34,8 @@ import java.security.spec.ECGenParameterSpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import javax.crypto.KeyAgreement
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -261,6 +263,27 @@ class MedfolkNetModule : Module() {
     }
 
     Function("forgetKeyPair") { id: Int -> keyPairs.remove(id) }
+
+    // For the app lock PIN. Runs off the JS thread; ~100k iterations take a few hundred ms.
+    AsyncFunction("pbkdf2") { password: String, saltHex: String, iterations: Int ->
+      val spec = PBEKeySpec(password.toCharArray(), hexToBytes(saltHex), iterations, 256)
+      try {
+        bytesToHex(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded)
+      } finally {
+        spec.clearPassword()
+      }
+    }
+
+    Function("updateWidget") { json: String ->
+      MedfolkWidgetProvider.save(context, json)
+    }
+
+    Function("widgetCount") {
+      val manager = android.appwidget.AppWidgetManager.getInstance(context)
+      manager.getAppWidgetIds(
+        android.content.ComponentName(context, MedfolkWidgetProvider::class.java)
+      ).size
+    }
 
     AsyncFunction("zipDirectory") { sourceDir: String, destFile: String ->
       val root = File(path(sourceDir))

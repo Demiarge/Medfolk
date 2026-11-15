@@ -8,6 +8,7 @@ import { db } from '@/db/client';
 import migrations from '@/db/migrations/migrations';
 import { ensureDeviceIdentity } from '@/db/device';
 import { handleReminderAction } from '@/features/reminders';
+import { refreshWidget } from '@/features/widget';
 
 export const REMINDER_ACTION_TASK = 'medfolk-reminder-action';
 
@@ -19,6 +20,7 @@ TaskManager.defineTask<Notifications.NotificationTaskPayload>(
     await migrate(db, migrations);
     await ensureDeviceIdentity();
     await handleReminderAction(data);
+    await refreshWidget();
   },
 );
 

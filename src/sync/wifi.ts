@@ -10,6 +10,7 @@ import {
   updatePeerEndpoint,
 } from '@/db/repos/peers';
 import { onDataWritten } from '@/db/write';
+import { checkMissedAlerts } from '@/features/missed-alerts';
 import { refreshReminders } from '@/features/reminders';
 import { setNearby, setSyncing, useSyncStore, type HostingState } from '@/state/sync-store';
 import { showSnackbar } from '@/state/ui-store';
@@ -200,7 +201,10 @@ type SyncOptions = { quiet?: boolean };
 
 async function finishSession(peerId: string, result: SessionResult, options: SyncOptions) {
   recordPeerSync(peerId, result.received);
-  if (result.received > 0) void refreshReminders();
+  if (result.received > 0) {
+    void refreshReminders();
+    void checkMissedAlerts();
+  }
   const name = getPeer(peerId)?.name ?? '';
   if (!options.quiet || result.received > 0)
     showSnackbar(strings.sync.synced(name, result.received));

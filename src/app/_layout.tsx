@@ -15,11 +15,13 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { setProfileFilter } from '@/components/ProfileSwitcher';
 import { PairConfirm } from '@/components/PairConfirm';
+import { LockGate } from '@/features/AppLockUI';
 import { StartupError } from '@/components/StartupError';
 import { db } from '@/db/client';
 import migrations from '@/db/migrations/migrations';
-import { handleReminderAction, refreshReminders, reminderProfileId } from '@/features/reminders';
-import { bootstrap } from '@/startup/bootstrap';
+import { startAppLock } from '@/features/app-lock';
+import { handleReminderAction, reminderProfileId } from '@/features/reminders';
+import { bootstrap, refreshOutside } from '@/startup/bootstrap';
 import { startWifiSync, stopWifiSync } from '@/sync/wifi';
 import { AppThemeProvider } from '@/theme/AppThemeProvider';
 
@@ -54,7 +56,7 @@ function useReminderEvents(ready: boolean) {
     void startWifiSync();
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        void refreshReminders();
+        refreshOutside();
         void startWifiSync();
       } else if (state === 'background') {
         stopWifiSync();
@@ -83,7 +85,11 @@ export default function RootLayout() {
     if (!migration.success) return;
     let cancelled = false;
     bootstrap().then(
-      () => !cancelled && setBoot({ status: 'ready' }),
+      () => {
+        if (cancelled) return;
+        startAppLock();
+        setBoot({ status: 'ready' });
+      },
       (error: unknown) =>
         !cancelled &&
         setBoot({
@@ -123,6 +129,7 @@ export default function RootLayout() {
           </Stack>
         )}
         {failure ? null : <PairConfirm />}
+        {failure ? null : <LockGate />}
       </AppThemeProvider>
     </GestureHandlerRootView>
   );

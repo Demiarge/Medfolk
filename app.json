@@ -82,6 +82,18 @@
           "cameraPermission": "Medfolk uses the camera to photograph medicines and to scan the pairing code of another phone.",
           "recordAudioAndroid": false
         }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": false
+        }
+      ],
+      [
+        "expo-calendar",
+        {
+          "calendarPermission": "Medfolk adds doctor visits, course end dates and refill dates to your calendar when you turn this on."
+        }
       ]
     ],
     "experiments": {

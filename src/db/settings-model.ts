@@ -22,6 +22,10 @@ export type Settings = {
   profileFilter: string;
   /** The Xiaomi Autostart hint on Today was dismissed. */
   autostartHintDone: boolean;
+  /** 'all' or a profile id. */
+  widgetProfile: string;
+  appLock: boolean;
+  appLockBiometric: boolean;
 };
 
 export type SettingKey = keyof Settings;
@@ -36,6 +40,9 @@ export const DEFAULT_SETTINGS: Settings = {
   currencyStyle: 'symbol',
   profileFilter: 'all',
   autostartHintDone: false,
+  widgetProfile: 'all',
+  appLock: false,
+  appLockBiometric: false,
 };
 
 const isIntInRange = (min: number, max: number) => (v: unknown) =>
@@ -54,6 +61,9 @@ const validators: { [K in SettingKey]: (v: unknown) => v is Settings[K] } = {
   currencyStyle: (v): v is CurrencyStyle => v === 'symbol' || v === 'text',
   profileFilter: (v): v is string => typeof v === 'string' && v.length > 0,
   autostartHintDone: (v): v is boolean => typeof v === 'boolean',
+  widgetProfile: (v): v is string => typeof v === 'string' && v.length > 0,
+  appLock: (v): v is boolean => typeof v === 'boolean',
+  appLockBiometric: (v): v is boolean => typeof v === 'boolean',
 };
 
 export function isSettingKey(key: string): key is SettingKey {

@@ -20,6 +20,9 @@ type TextFieldProps = {
   prefix?: string;
   suffix?: string;
   onBlur?: () => void;
+  secureTextEntry?: boolean;
+  maxLength?: number;
+  onSubmitEditing?: () => void;
 };
 
 export function TextField({
@@ -35,6 +38,9 @@ export function TextField({
   prefix,
   suffix,
   onBlur,
+  secureTextEntry,
+  maxLength,
+  onSubmitEditing,
 }: TextFieldProps) {
   const theme = useAppTheme();
   return (
@@ -45,6 +51,9 @@ export function TextField({
         value={value}
         onChangeText={onChangeText}
         onBlur={onBlur}
+        secureTextEntry={secureTextEntry}
+        maxLength={maxLength}
+        onSubmitEditing={onSubmitEditing}
         placeholder={placeholder}
         keyboardType={keyboardType}
         multiline={multiline}

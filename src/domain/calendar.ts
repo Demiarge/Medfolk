@@ -1,4 +1,6 @@
 import { courseEndDate } from './course';
+import { dailyAmount } from './dose';
+import { daysLeft } from './stock';
 import { addDays, type LocalDate } from './dates';
 import type { DoseState } from './schedule';
 
@@ -108,4 +110,31 @@ export function medicineEvents(
     }
   }
   return events;
+}
+
+type StockMedicine = {
+  id: string;
+  asNeeded: boolean;
+  stockQty: number | null;
+  doseUnit: string;
+};
+
+/** Days of stock left per medicine, for scheduled medicines whose stock is tracked. */
+export function daysLeftByMedicine(
+  medicines: readonly StockMedicine[],
+  slots: readonly { medicineId: string; amount: number; deletedAt: number | null }[],
+  totals: ReadonlyMap<string, { added: number; taken: number }>,
+): Map<string, number> {
+  const left = new Map<string, number>();
+  for (const m of medicines) {
+    if (m.stockQty == null || m.doseUnit === 'use' || m.asNeeded) continue;
+    const t = totals.get(m.id);
+    const stock = m.stockQty + (t?.added ?? 0) - (t?.taken ?? 0);
+    const perDay = dailyAmount(
+      slots.filter((s) => s.medicineId === m.id && s.deletedAt == null).map((s) => s.amount),
+    );
+    const d = daysLeft(stock, perDay);
+    if (d != null) left.set(m.id, d);
+  }
+  return left;
 }

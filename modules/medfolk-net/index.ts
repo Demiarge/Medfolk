@@ -36,6 +36,11 @@ declare class MedfolkNetModule extends NativeModule<Events> {
   /** Hex SHA-256 of the ECDH secret; the key pair is used up. */
   ecdhShared(id: number, peerPublicKey: string): string;
   forgetKeyPair(id: number): void;
+  /** PBKDF2-HMAC-SHA256, 32-byte hex. */
+  pbkdf2(password: string, saltHex: string, iterations: number): Promise<string>;
+  /** Saves the widget snapshot and redraws any placed widgets. */
+  updateWidget(json: string): void;
+  widgetCount(): number;
   zipDirectory(sourceDir: string, destFile: string): Promise<void>;
   unzip(sourceFile: string, destDir: string): Promise<void>;
 }
