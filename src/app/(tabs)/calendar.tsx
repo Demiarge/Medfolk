@@ -40,6 +40,7 @@ import {
   useStockTotals,
   type Medicine,
 } from '@/db/queries';
+import { useDoctors } from '@/db/repos/care';
 import { shareIcs } from '@/features/calendar-export';
 import { doseText, formatLongDate, medicineTitle, useFormatters } from '@/format';
 import { useNow } from '@/hooks/use-now';
@@ -96,6 +97,7 @@ export default function CalendarScreen() {
   const logs = useLogsBetween(from, to);
   const totals = useStockTotals();
   const appointments = useAppointmentsBetween(atLocal(from, 0), atLocal(addDays(to, 1), 0));
+  const doctors = useDoctors();
   const missedAfter = useSettingsStore((s) => s.settings.missedThresholdHours) * HOUR;
 
   const medById = useMemo(() => new Map(medicines.map((m) => [m.id, m])), [medicines]);
@@ -113,10 +115,12 @@ export default function CalendarScreen() {
       if (profile && a.profileId !== profile.id) continue;
       events.push({
         kind: 'appointment',
-        date: todayLocal(a.startsAt),
+        date: a.visitDate || todayLocal(a.startsAt),
         profileId: a.profileId,
         id: a.id,
-        at: a.startsAt,
+        minute: a.visitMinute,
+        visitKind: a.kind,
+        doctorId: a.doctorId,
       });
     }
 
@@ -198,7 +202,13 @@ export default function CalendarScreen() {
   }, [selectedDay]);
 
   const eventText = (e: CalendarEvent, med: Medicine | undefined) => {
-    if (e.kind === 'appointment') return `${strings.calendar.appointment} · ${f.clock(e.at)}`;
+    if (e.kind === 'appointment') {
+      const title = strings.visits.title(
+        strings.visits.kinds[e.visitKind],
+        doctors.find((d) => d.id === e.doctorId)?.name ?? null,
+      );
+      return e.minute != null ? `${title} · ${f.time(e.minute)}` : title;
+    }
     const name = med ? medicineTitle(med) : '';
     return e.kind === 'courseEnd'
       ? strings.calendar.courseEnds(name)
@@ -206,7 +216,9 @@ export default function CalendarScreen() {
   };
   const eventIcon = (e: CalendarEvent): IconName =>
     e.kind === 'appointment'
-      ? icons.appointment
+      ? e.visitKind === 'revisit'
+        ? icons.revisit
+        : icons.appointment
       : e.kind === 'courseEnd'
         ? icons.courseEnd
         : icons.refill;

@@ -24,6 +24,7 @@ import { todayLocal } from '@/domain/dates';
 import { formatAmount, formatPattern, parseAmount, stepAmount } from '@/domain/dose';
 import { latinDigits } from '@/domain/text';
 import { useDevicePrefs, useProfiles, type Medicine, type MedicineSlot } from '@/db/queries';
+import { usePrescriptions } from '@/db/repos/care';
 import { saveMedicine } from '@/db/repos/medicines';
 import { savePhoto, type PickedPhoto } from '@/features/photos';
 import { requestNotifications } from '@/features/reminders';
@@ -38,11 +39,16 @@ type MedicineFormProps = {
   /** Editing: the medicine with its live slots and current stock. */
   existing?: { medicine: Medicine; slots: MedicineSlot[]; stock: number | null };
   defaultProfileId?: string;
+  defaultPrescriptionId?: string;
 };
 
 let rowKey = 0;
 
-export function MedicineForm({ existing, defaultProfileId }: MedicineFormProps) {
+export function MedicineForm({
+  existing,
+  defaultProfileId,
+  defaultPrescriptionId,
+}: MedicineFormProps) {
   const router = useRouter();
   const theme = useAppTheme();
   const f = useFormatters();
@@ -82,6 +88,12 @@ export function MedicineForm({ existing, defaultProfileId }: MedicineFormProps) 
   const [days, setDays] = useState(med?.courseDays != null ? String(med.courseDays) : '');
   const [stock, setStock] = useState(initialStock);
   const [notes, setNotes] = useState(med?.notes ?? '');
+  const [prescriptionId, setPrescriptionId] = useState<string | null>(
+    med?.prescriptionId ?? defaultPrescriptionId ?? null,
+  );
+  const prescriptionList = usePrescriptions(profileId).filter(
+    (p) => p.status === 'active' || p.id === prescriptionId,
+  );
   const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [saving, setSaving] = useState(false);
 
@@ -128,6 +140,10 @@ export function MedicineForm({ existing, defaultProfileId }: MedicineFormProps) 
             amount,
           })),
           stockQty: unit === 'use' ? null : stockChanged ? stockValue : undefined,
+          prescriptionId:
+            prescriptionId && prescriptionList.some((p) => p.id === prescriptionId)
+              ? prescriptionId
+              : null,
         },
         med?.id,
       );
@@ -358,6 +374,27 @@ export function MedicineForm({ existing, defaultProfileId }: MedicineFormProps) 
             helper={strings.form.stockHint}
             error={errors.stock}
           />
+        </FormSection>
+      ) : null}
+
+      {prescriptionList.length ? (
+        <FormSection title={strings.prescriptions.fromPrescription}>
+          <ChipRow>
+            {prescriptionList.map((p) => (
+              <FilterChip
+                key={p.id}
+                label={p.title}
+                icon={icons.prescription}
+                selected={prescriptionId === p.id}
+                onPress={() => setPrescriptionId(p.id)}
+              />
+            ))}
+            <FilterChip
+              label={strings.prescriptions.linkNone}
+              selected={prescriptionId == null}
+              onPress={() => setPrescriptionId(null)}
+            />
+          </ChipRow>
         </FormSection>
       ) : null}
 

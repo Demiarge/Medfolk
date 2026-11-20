@@ -76,4 +76,66 @@ describe('backup', () => {
   it('packs only live photos with safe file names', () => {
     expect(backupPhotoFiles(sample())).toEqual(['ph1.jpg']);
   });
+
+  it('round-trips the prescription tables and PDF files', () => {
+    const tables = [
+      'profiles',
+      'clinics',
+      'contacts',
+      'prescriptions',
+      'appointments',
+      'photos',
+    ] as const;
+    const b = buildBackup({
+      tables: {
+        profiles: [row('p1', { name: 'Abbu' })],
+        clinics: [row('c1', { profileId: 'p1', name: 'Medinova' })],
+        contacts: [
+          row('k1', {
+            profileId: 'p1',
+            ownerType: 'clinic',
+            ownerId: 'c1',
+            kind: 'phone',
+            value: '10678',
+          }),
+        ],
+        prescriptions: [row('rx1', { profileId: 'p1', title: 'Diabetes', status: 'active' })],
+        appointments: [
+          row('a1', {
+            profileId: 'p1',
+            kind: 'revisit',
+            visitDate: '2026-12-07',
+            visitMinute: null,
+          }),
+        ],
+        photos: [
+          row('f1', {
+            profileId: 'p1',
+            ownerType: 'prescription',
+            ownerId: 'rx1',
+            fileName: 'f1.pdf',
+            mimeType: 'application/pdf',
+            displayName: 'Lab report.pdf',
+          }),
+          row('f2', {
+            profileId: 'p1',
+            ownerType: 'prescription',
+            ownerId: 'rx1',
+            fileName: 'f2.jpg',
+          }),
+        ],
+      } as never,
+      settings: [],
+      devicePrefs: [],
+      schema: 2,
+      createdAt: 1,
+      deviceName: 'Phone',
+      isSettingKey: () => true,
+    });
+    const parsed = parseBackup(JSON.parse(JSON.stringify(b)), { schema: 2, tables });
+    expect(parsed).toEqual({ ok: true, backup: b });
+    expect(backupPhotoFiles(b)).toEqual(['f1.pdf', 'f2.jpg']);
+    // profile_shares is local-only: it isn't a synced table, so it can't be in a backup.
+    expect(Object.keys(b.tables)).not.toContain('profile_shares');
+  });
 });

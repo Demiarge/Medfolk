@@ -15,6 +15,7 @@ import { Meter } from '@/components/Meter';
 import { PhotoStrip } from '@/components/PhotoStrip';
 import { PriceRow } from '@/components/PriceRow';
 import { PriceSheet } from '@/components/PriceSheet';
+import { ListRow } from '@/components/ListRow';
 import { Screen } from '@/components/Screen';
 import { Sheet } from '@/components/Sheet';
 import { StatusChip } from '@/components/StatusChip';
@@ -36,6 +37,7 @@ import {
   type PriceEntry,
 } from '@/db/queries';
 import { deleteMedicine, setPaused, setStockCount } from '@/db/repos/medicines';
+import { useDoctors, usePrescriptions } from '@/db/repos/care';
 import { doseText, formatShortDate, medicineTitle, useFormatters } from '@/format';
 import { useSettingsStore } from '@/state/settings-store';
 import { strings } from '@/strings';
@@ -102,6 +104,12 @@ export default function MedicineDetailScreen() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [priceSheet, setPriceSheet] = useState<{ entry: PriceEntry | null } | null>(null);
   const [stockSheet, setStockSheet] = useState(false);
+  const prescription = usePrescriptions(medicine?.profileId ?? '').find(
+    (p) => p.id === medicine?.prescriptionId,
+  );
+  const sourceDoctor = useDoctors(medicine?.profileId ?? '').find(
+    (d) => d.id === prescription?.doctorId,
+  );
 
   if (!medicine || medicine.deletedAt != null) {
     return (
@@ -320,6 +328,23 @@ export default function MedicineDetailScreen() {
             />
           </View>
         </Card>
+
+        {prescription ? (
+          <Card style={{ gap: theme.spacing.sm }}>
+            <CardTitle>{strings.prescriptions.fromPrescription}</CardTitle>
+            <ListRow
+              icon={icons.prescription}
+              title={strings.prescriptions.source(prescription.title, sourceDoctor?.name ?? null)}
+              subtitle={strings.prescriptions.issued(formatShortDate(prescription.issuedOn))}
+              onPress={() =>
+                router.push({
+                  pathname: '/prescription/[id]',
+                  params: { id: prescription.id, profileId: prescription.profileId },
+                })
+              }
+            />
+          </Card>
+        ) : null}
 
         {medicine.notes ? (
           <Card style={{ gap: theme.spacing.sm }}>

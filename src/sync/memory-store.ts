@@ -2,17 +2,30 @@ import type { SyncedTableName } from '@/db/schema';
 
 import { formatHlc, HLC_ZERO, parseHlc, receive, tick, type Hlc } from './hlc';
 import { maxUpdatedAt, shouldApply } from './merge';
-import type { SyncStore, WireRow } from './types';
+import {
+  activeProfiles,
+  allowedPharmacies,
+  applyChange,
+  mayShare,
+  rowProfileId,
+  type ShareChange,
+  type ShareRow,
+} from './sharing';
+import type { ChangeBatch, SyncStore, WireRow } from './types';
 
-type Stored = { row: WireRow['r']; seq: number };
+type Stored = { t: SyncedTableName; row: WireRow['r']; seq: number };
 
-/** A whole phone's synced data in memory. Used by tests and the sync simulator. */
+/**
+ * A whole phone's synced data in memory, for tests. Rows other than profiles and
+ * pharmacies default to profile 'p1' when a test doesn't say.
+ */
 export class MemoryStore implements SyncStore {
-  private rows = new Map<string, Stored & { t: SyncedTableName }>();
+  private rows = new Map<string, Stored>();
   private seq = 0;
   private clock: Hlc = HLC_ZERO;
   private received = new Map<string, number>();
   private sentTo = new Map<string, number>();
+  shareRows: ShareRow[] = [];
   readonly files = new Map<string, string>();
 
   constructor(
@@ -24,7 +37,9 @@ export class MemoryStore implements SyncStore {
   edit(t: SyncedTableName, id: string, fields: Record<string, unknown>, deleted = false) {
     this.clock = tick(this.clock, this.now());
     const prev = this.rows.get(`${t}:${id}`)?.row;
+    const base = t === 'profiles' || t === 'pharmacies' ? {} : { profileId: 'p1' };
     const row = {
+      ...base,
       ...(prev ?? { createdAt: this.now() }),
       ...fields,
       id,
@@ -35,32 +50,71 @@ export class MemoryStore implements SyncStore {
     this.rows.set(`${t}:${id}`, { t, row, seq: ++this.seq });
   }
 
+  /** "Remove my copy": deleted here only, no new version, so nothing syncs. */
+  removeProfileLocally(profileId: string) {
+    for (const stored of this.rows.values()) {
+      if (rowProfileId(stored.t, stored.row) === profileId && stored.row.deletedAt == null) {
+        stored.row = { ...stored.row, deletedAt: this.now() };
+      }
+    }
+  }
+
   get(t: SyncedTableName, id: string) {
     return this.rows.get(`${t}:${id}`)?.row;
   }
 
-  count(t: SyncedTableName) {
-    return [...this.rows.values()].filter((r) => r.t === t).length;
+  count(t: SyncedTableName, live = false) {
+    return [...this.rows.values()].filter((r) => r.t === t && (!live || r.row.deletedAt == null))
+      .length;
   }
 
   sentSeq(peerId: string) {
     return this.sentTo.get(peerId) ?? 0;
   }
 
-  changesSince(after: number, limit: number) {
-    const rows = [...this.rows.values()]
-      .filter((r) => r.seq > after)
-      .sort((a, b) => a.seq - b.seq)
-      .slice(0, limit);
-    return {
-      rows: rows.map(({ t, row }) => ({ t, r: row })),
-      lastSeq: rows.length ? rows[rows.length - 1]!.seq : after,
-    };
+  private filter(peerId: string) {
+    const active = activeProfiles(this.shares(peerId));
+    const prices = [...this.rows.values()].filter((r) => r.t === 'price_entries').map((r) => r.row);
+    return { active, pharmacies: allowedPharmacies(prices, active) };
   }
 
-  apply(incoming: WireRow[]) {
+  private batch(scanned: Stored[], limit: number, after: number, keep: (s: Stored) => boolean) {
+    const page = scanned.sort((a, b) => a.seq - b.seq).slice(0, limit);
+    return {
+      rows: page.filter(keep).map(({ t, row }) => ({ t, r: row })),
+      lastSeq: page.length ? page[page.length - 1]!.seq : after,
+      more: scanned.length > limit,
+    } satisfies ChangeBatch;
+  }
+
+  changesSince(peerId: string, after: number, limit: number) {
+    const { active, pharmacies } = this.filter(peerId);
+    const scanned = [...this.rows.values()].filter((r) => r.seq > after);
+    return this.batch(scanned, limit, after, (s) => mayShare(s.t, s.row, active, pharmacies));
+  }
+
+  backfillRows(
+    peerId: string,
+    profiles: ReadonlySet<string>,
+    afterSeq: number,
+    upTo: number,
+    limit: number,
+  ) {
+    const prices = [...this.rows.values()].filter((r) => r.t === 'price_entries').map((r) => r.row);
+    const pharmacies = allowedPharmacies(prices, profiles);
+    const scanned = [...this.rows.values()].filter((r) => r.seq > afterSeq && r.seq <= upTo);
+    return this.batch(scanned, limit, afterSeq, (s) => mayShare(s.t, s.row, profiles, pharmacies));
+  }
+
+  apply(peerId: string, incoming: WireRow[]) {
+    const { active } = this.filter(peerId);
     let applied = 0;
+    let ignored = 0;
     for (const { t, r } of incoming) {
+      if (!mayShare(t, r, active, null)) {
+        ignored++;
+        continue;
+      }
       const key = `${t}:${r.id}`;
       if (!shouldApply(this.rows.get(key)?.row, r)) continue;
       this.rows.set(key, { t, row: { ...r }, seq: ++this.seq });
@@ -68,7 +122,7 @@ export class MemoryStore implements SyncStore {
     }
     const max = maxUpdatedAt(incoming);
     if (max) this.clock = receive(this.clock, parseHlc(max), this.now());
-    return applied;
+    return { applied, ignored };
   }
 
   receivedSeq(peerId: string) {
@@ -83,9 +137,20 @@ export class MemoryStore implements SyncStore {
     this.sentTo.set(peerId, seq);
   }
 
-  missingPhotos() {
+  shares(peerId: string) {
+    return this.shareRows.filter((r) => r.peerId === peerId);
+  }
+
+  saveShares(change: ShareChange) {
+    this.shareRows = applyChange(this.shareRows, change);
+  }
+
+  missingPhotos(peerId: string) {
+    const { active } = this.filter(peerId);
     return [...this.rows.values()]
-      .filter((r) => r.t === 'photos' && r.row.deletedAt == null)
+      .filter(
+        (r) => r.t === 'photos' && r.row.deletedAt == null && active.has(r.row.profileId as string),
+      )
       .filter((r) => {
         const data = this.files.get(r.row.id);
         return data == null || this.hash(data) !== r.row.sha256;
@@ -93,7 +158,9 @@ export class MemoryStore implements SyncStore {
       .map((r) => r.row.id);
   }
 
-  async readPhoto(id: string) {
+  async readPhoto(peerId: string, id: string) {
+    const row = this.get('photos', id);
+    if (!row || !this.filter(peerId).active.has(row.profileId as string)) return null;
     return this.files.get(id) ?? null;
   }
 

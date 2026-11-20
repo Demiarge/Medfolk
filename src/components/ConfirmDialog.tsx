@@ -13,6 +13,8 @@ type ConfirmDialogProps = {
   confirmLabel: string;
   cancelLabel?: string;
   destructive?: boolean;
+  /** False: only the two buttons answer; back and the backdrop do nothing. */
+  cancelable?: boolean;
   onConfirm: () => void;
   onDismiss: () => void;
 };
@@ -26,6 +28,7 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   destructive,
+  cancelable = true,
   onConfirm,
   onDismiss,
 }: ConfirmDialogProps) {
@@ -33,14 +36,18 @@ export function ConfirmDialog({
   return (
     <Modal
       visible={visible}
-      onRequestClose={onDismiss}
+      onRequestClose={cancelable ? onDismiss : () => {}}
       transparent
       animationType="fade"
       statusBarTranslucent
       navigationBarTranslucent>
       <View
         style={[styles.center, { backgroundColor: theme.colors.scrim, padding: theme.spacing.lg }]}>
-        <Pressable style={StyleSheet.absoluteFill} onPress={onDismiss} accessible={false} />
+        <Pressable
+          style={StyleSheet.absoluteFill}
+          onPress={cancelable ? onDismiss : undefined}
+          accessible={false}
+        />
         <View
           accessibilityViewIsModal
           style={[

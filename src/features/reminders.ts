@@ -5,7 +5,9 @@ import { DEFAULT_SLOT_MINUTES } from '@/domain/constants';
 import { todayLocal } from '@/domain/dates';
 import { planReminders, type PlannedReminder } from '@/domain/reminders';
 import { dosesForDate, type ScheduledDose } from '@/domain/schedule';
+import { visitReminders } from '@/domain/visits';
 import { read, type Medicine } from '@/db/queries';
+import { readCare } from '@/db/repos/care';
 import { markDosesTaken } from '@/db/repos/doses';
 import { loadSettings } from '@/db/settings';
 import { formatMinute, medicineTitle, phoneUses24h } from '@/format';
@@ -18,6 +20,19 @@ const OLD_CHANNEL_IDS = ['reminders'];
 export const CATEGORY_ID = 'dose';
 export const ACTION_ALL_TAKEN = 'all_taken';
 export const ACTION_SNOOZE = 'snooze';
+export const VISIT_CHANNEL_ID = 'doctor_visits';
+export const VISIT_CATEGORY_ID = 'visit';
+export const ACTION_CALL_CLINIC = 'call_clinic';
+export const ACTION_OPEN = 'open';
+const VISIT_PREFIX = 'visit|';
+
+export type VisitData = {
+  kind: 'visit';
+  appointmentId: string;
+  profileId: string;
+  prescriptionId: string | null;
+  doctorId: string | null;
+};
 
 // 7 days so reminders keep coming even if nobody opens the app for a while.
 const DAYS_AHEAD = 7;
@@ -50,6 +65,23 @@ export async function setupNotifications(snoozeMinutes: number): Promise<void> {
     lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
     // no `sound`: it names a bundled file; leaving it out uses the phone's notification sound
   });
+  await Notifications.setNotificationChannelAsync(VISIT_CHANNEL_ID, {
+    name: strings.visits.channel,
+    importance: AndroidImportance.HIGH,
+    lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+  });
+  await Notifications.setNotificationCategoryAsync(VISIT_CATEGORY_ID, [
+    {
+      identifier: ACTION_CALL_CLINIC,
+      buttonTitle: strings.visits.callClinic,
+      options: { opensAppToForeground: true },
+    },
+    {
+      identifier: ACTION_OPEN,
+      buttonTitle: strings.visits.open,
+      options: { opensAppToForeground: true },
+    },
+  ]);
   await Notifications.setNotificationCategoryAsync(CATEGORY_ID, [
     {
       identifier: ACTION_ALL_TAKEN,
@@ -112,11 +144,11 @@ function reminderContent(
   };
 }
 
-function trigger(at: number): Notifications.DateTriggerInput {
+function trigger(at: number, channelId = CHANNEL_ID): Notifications.DateTriggerInput {
   return {
     type: Notifications.SchedulableTriggerInputTypes.DATE,
     date: at,
-    channelId: CHANNEL_ID,
+    channelId,
     // setAlarmClock(): OEM battery savers (Xiaomi included) don't delay these.
     // Needs the exact-alarm permission; without it Android delivers late.
     delivery: 'alarmClock',
@@ -170,7 +202,8 @@ async function rebuild(): Promise<void> {
     logged: loggedIds(),
   });
 
-  const wanted = new Set(plan.map((r) => r.key));
+  const visits = planVisitReminders(now, enabled);
+  const wanted = new Set([...plan.map((r) => r.key), ...visits.map((v) => v.identifier)]);
   const logged = loggedIds();
   const scheduled = await Notifications.getAllScheduledNotificationsAsync();
   for (const request of scheduled) {
@@ -193,8 +226,92 @@ async function rebuild(): Promise<void> {
       trigger: trigger(reminder.at),
     });
   }
+  for (const v of visits) {
+    await Notifications.scheduleNotificationAsync({
+      identifier: v.identifier,
+      content: v.content,
+      trigger: trigger(v.at, VISIT_CHANNEL_ID),
+    });
+  }
 
   await dismissFinished();
+}
+
+/** Doctor visit and revisit reminders for profiles reminded on this phone. */
+function planVisitReminders(now: number, enabled: ReadonlySet<string>) {
+  const h24 = phoneUses24h();
+  const names = new Map(read.profiles().map((p) => [p.id, p.name]));
+  const doctors = new Map(readCare.doctors().map((d) => [d.id, d]));
+  const clinics = new Map(readCare.clinics().map((c) => [c.id, c]));
+  const until = now + DAYS_AHEAD * 24 * 60 * 60 * 1000;
+  const out: { identifier: string; at: number; content: Notifications.NotificationContentInput }[] =
+    [];
+  for (const visit of readCare.appointments()) {
+    const name = names.get(visit.profileId);
+    if (!name || !enabled.has(visit.profileId)) continue;
+    const doctor = visit.doctorId ? doctors.get(visit.doctorId) : undefined;
+    const clinicId = visit.clinicId ?? doctor?.clinicId ?? null;
+    const clinic = clinicId ? clinics.get(clinicId) : undefined;
+    for (const r of visitReminders(visit, now, until)) {
+      const data: VisitData = {
+        kind: 'visit',
+        appointmentId: visit.id,
+        profileId: visit.profileId,
+        prescriptionId: visit.prescriptionId,
+        doctorId: visit.doctorId,
+      };
+      out.push({
+        identifier: `${VISIT_PREFIX}${visit.id}|${r.offset}`,
+        at: r.at,
+        content: {
+          title: strings.visits.notifyTitle(
+            name,
+            strings.visits.kinds[visit.kind],
+            doctor?.name ?? null,
+            clinic?.name ?? null,
+            strings.visits.rel(r.offset),
+          ),
+          body:
+            visit.visitMinute != null
+              ? strings.visits.notifyAt(formatMinute(visit.visitMinute, h24))
+              : strings.visits.notifyNoTime,
+          data,
+          categoryIdentifier: VISIT_CATEGORY_ID,
+          priority: Notifications.AndroidNotificationPriority.HIGH,
+        },
+      });
+    }
+  }
+  return out;
+}
+
+/** A visit reminder's data, or null for dose reminders and anything else. */
+export function visitData(content: unknown): VisitData | null {
+  if (!content || typeof content !== 'object') return null;
+  const c = content as { data?: unknown; dataString?: unknown };
+  let data: unknown = c.data;
+  if ((!data || typeof data !== 'object') && typeof c.dataString === 'string') {
+    try {
+      data = JSON.parse(c.dataString);
+    } catch {
+      return null;
+    }
+  }
+  const d = data as Partial<VisitData> | undefined;
+  if (
+    d?.kind !== 'visit' ||
+    typeof d.appointmentId !== 'string' ||
+    typeof d.profileId !== 'string'
+  ) {
+    return null;
+  }
+  return {
+    kind: 'visit',
+    appointmentId: d.appointmentId,
+    profileId: d.profileId,
+    prescriptionId: d.prescriptionId ?? null,
+    doctorId: d.doctorId ?? null,
+  };
 }
 
 /** Takes reminders out of the tray once every dose in them is marked. */

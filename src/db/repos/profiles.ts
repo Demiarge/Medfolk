@@ -141,7 +141,7 @@ export function deleteProfile(id: string) {
 /** Device-only switches for one profile, created on first change. */
 export function setDevicePref(
   profileId: string,
-  key: 'missedDoseAlerts' | 'calendarExport',
+  key: 'missedDoseAlerts' | 'calendarExport' | 'calendarAlerts',
   on: boolean,
 ) {
   db.insert(profileDevicePrefs)

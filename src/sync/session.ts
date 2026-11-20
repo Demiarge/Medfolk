@@ -1,4 +1,13 @@
 import { isValidWireRow } from './merge';
+import {
+  backfillProfiles,
+  delivered,
+  isControlItem,
+  outgoingControl,
+  receiveControl,
+  type ControlItem,
+  type ShareEvent,
+} from './sharing';
 import { SYNC_SCHEMA_VERSION, type Channel, type Message, type SyncStore } from './types';
 
 const BATCH = 200;
@@ -12,7 +21,13 @@ export type SessionResult = {
   received: number;
   /** Rows offered to the peer. */
   sent: number;
+  /** Rows the peer sent for profiles not shared with it; dropped. */
+  ignored: number;
   photosReceived: number;
+  /** Share offers, answers and unshares that arrived. */
+  events: ShareEvent[];
+  /** A share became active or changed: sync again soon so its data moves now. */
+  sharesChanged: boolean;
 };
 
 export class SyncError extends Error {
@@ -23,16 +38,18 @@ export class SyncError extends Error {
 
 /**
  * One symmetric sync exchange. Both phones run this same code:
- * hello -> changes since the peer's cursor -> merge -> ack -> missing photos.
+ * hello + control -> changes for shared profiles (backfill first) -> merge -> ack -> files -> bye.
  */
 export function runSession(
   store: SyncStore,
   channel: Channel,
   peerId: string,
+  now: () => number = Date.now,
 ): Promise<SessionResult> {
   return new Promise((resolve, reject) => {
     let received = 0;
     let sent = 0;
+    let ignored = 0;
     let photosReceived = 0;
     let theirLastSeq = 0;
     let changesDoneIn = false;
@@ -43,10 +60,16 @@ export function runSession(
     let finished = false;
     let byeSent = false;
     let byeIn = false;
+    let sharesChanged = false;
+    const events: ShareEvent[] = [];
+    let backfilled = new Set<string>();
     const pendingPhotos = new Map<string, string[]>();
     const wanted = new Set<string>();
     const writing = new Set<string>();
     let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const controlSent: ControlItem[] = outgoingControl(store.shares(peerId));
+    if (controlSent.some((c) => c.kind !== 'offer')) sharesChanged = true;
 
     const finish = (error?: SyncError) => {
       if (finished) return;
@@ -57,9 +80,10 @@ export function runSession(
       if (error) {
         channel.close();
         reject(error);
-      } else {
-        resolve({ peerId, received, sent, photosReceived });
+        return;
       }
+      store.saveShares(delivered(store.shares(peerId), controlSent));
+      resolve({ peerId, received, sent, ignored, photosReceived, events, sharesChanged });
     };
 
     const touch = () => {
@@ -87,28 +111,41 @@ export function runSession(
     };
 
     const sendChanges = (after: number) => {
+      // A newly shared profile first gets everything the peer's cursor already passed.
+      backfilled = backfillProfiles(store.shares(peerId));
+      if (backfilled.size) {
+        let cursor = 0;
+        for (;;) {
+          const batch = store.backfillRows(peerId, backfilled, cursor, after, BATCH);
+          sent += batch.rows.length;
+          if (batch.rows.length) {
+            channel.send({ type: 'changes', rows: batch.rows, lastSeq: after, done: false });
+          }
+          cursor = batch.lastSeq;
+          if (!batch.more) break;
+        }
+      }
       let cursor = after;
       for (;;) {
-        const { rows, lastSeq } = store.changesSince(cursor, BATCH);
-        const done = rows.length < BATCH;
-        sent += rows.length;
-        channel.send({ type: 'changes', rows, lastSeq: Math.max(lastSeq, cursor), done });
-        cursor = Math.max(lastSeq, cursor);
-        if (done) break;
+        const batch = store.changesSince(peerId, cursor, BATCH);
+        sent += batch.rows.length;
+        cursor = Math.max(batch.lastSeq, cursor);
+        channel.send({ type: 'changes', rows: batch.rows, lastSeq: cursor, done: !batch.more });
+        if (!batch.more) break;
       }
     };
 
     const requestPhotos = () => {
       if (needSent) return;
       needSent = true;
-      const ids = store.missingPhotos();
+      const ids = store.missingPhotos(peerId);
       ids.forEach((id) => wanted.add(id));
       channel.send({ type: 'photosNeed', ids });
     };
 
     const sendPhotos = async (ids: string[]) => {
       for (const id of ids) {
-        const data = await store.readPhoto(id);
+        const data = await store.readPhoto(peerId, id);
         if (data == null) continue;
         const total = Math.max(1, Math.ceil(data.length / PHOTO_CHUNK));
         for (let i = 0; i < total; i++) {
@@ -138,9 +175,21 @@ export function runSession(
           }
           sendChanges(msg.after);
           return;
+        case 'control': {
+          const items = Array.isArray(msg.items) ? msg.items.filter(isControlItem) : [];
+          for (const item of items) {
+            const change = receiveControl(store.shares(peerId), peerId, item, now());
+            if (change.upsert.length || change.remove.length) sharesChanged = true;
+            store.saveShares(change);
+            events.push(...change.events);
+          }
+          return;
+        }
         case 'changes': {
           const rows = Array.isArray(msg.rows) ? msg.rows.filter(isValidWireRow) : [];
-          received += store.apply(rows);
+          const result = store.apply(peerId, rows);
+          received += result.applied;
+          ignored += result.ignored;
           theirLastSeq = Math.max(theirLastSeq, msg.lastSeq);
           if (msg.done) {
             changesDoneIn = true;
@@ -150,11 +199,20 @@ export function runSession(
           }
           return;
         }
-        case 'ack':
+        case 'ack': {
           ackIn = true;
           store.setSentSeq(peerId, msg.seq);
+          const done = store.shares(peerId).filter((r) => backfilled.has(r.profileId));
+          if (done.length) {
+            store.saveShares({
+              upsert: done.map((r) => ({ ...r, backfillDone: true })),
+              remove: [],
+              events: [],
+            });
+          }
           maybeDone();
           return;
+        }
         case 'photosNeed':
           void sendPhotos(Array.isArray(msg.ids) ? msg.ids : []);
           return;
@@ -203,5 +261,6 @@ export function runSession(
       schema: SYNC_SCHEMA_VERSION,
       after: store.receivedSeq(peerId),
     });
+    if (controlSent.length) channel.send({ type: 'control', items: controlSent });
   });
 }

@@ -9,7 +9,9 @@ import { TextField } from '@/components/TextField';
 import { DAY_SLOTS, type DaySlot } from '@/domain/constants';
 import { nextProfileColor } from '@/domain/text';
 import { useProfiles } from '@/db/queries';
+import { listPeers } from '@/db/repos/peers';
 import { createProfile } from '@/db/repos/profiles';
+import { showSnackbar } from '@/state/ui-store';
 import { useSettingsStore } from '@/state/settings-store';
 import { strings } from '@/strings';
 import { icons } from '@/theme';
@@ -28,8 +30,14 @@ export default function NewProfileScreen() {
       setError(strings.profiles.nameRequired);
       return;
     }
-    createProfile({ name, color, slotMinutes: times });
+    const id = createProfile({ name, color, slotMinutes: times });
     router.back();
+    if (listPeers().length > 0) {
+      showSnackbar(strings.share.newProfile, {
+        label: strings.share.shareWith,
+        onPress: () => router.push({ pathname: '/profile/[id]', params: { id } }),
+      });
+    }
   };
 
   return (

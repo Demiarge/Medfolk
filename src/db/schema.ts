@@ -1,9 +1,12 @@
 // See docs/DATA_MODEL.md. Dates are local 'YYYY-MM-DD', times of day are minutes
 // after midnight, instants are UTC ms, money is integer minor units.
 // No FKs on purpose: synced rows can arrive in any order.
-import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, primaryKey, real, sqliteTable, text } from 'drizzle-orm/sqlite-core';
 
 import {
+  APPOINTMENT_KINDS,
+  CONTACT_KINDS,
+  CONTACT_OWNER_TYPES,
   DAY_SLOTS,
   DOSE_LOG_STATUSES,
   DOSE_UNITS,
@@ -11,9 +14,12 @@ import {
   MEDICINE_SLOT_KINDS,
   MEDICINE_TYPES,
   PACK_UNITS,
+  FILE_MIME_TYPES,
   PHOTO_OWNER_TYPES,
+  PRESCRIPTION_STATUSES,
   PROFILE_COLORS,
   REMINDER_STYLES,
+  SHARE_STATES,
 } from '../domain/constants';
 
 // Function so every table gets its own column builders.
@@ -77,6 +83,7 @@ export const medicines = sqliteTable(
     // taken doses, so concurrent edits on two phones can't clobber it.
     stockQty: real('stock_qty'), // null = not tracked
     stockCountedAt: integer('stock_counted_at'),
+    prescriptionId: text('prescription_id'),
   },
   (t) => [index('medicines_local_seq').on(t.localSeq), index('medicines_profile').on(t.profileId)],
 );
@@ -86,6 +93,8 @@ export const medicineSlots = sqliteTable(
   'medicine_slots',
   {
     ...syncColumns(),
+    // Copied from the medicine so sync can filter by profile.
+    profileId: text('profile_id').notNull().default(''),
     medicineId: text('medicine_id').notNull(),
     slot: text('slot', { enum: MEDICINE_SLOT_KINDS }).notNull(),
     minuteOfDay: integer('minute_of_day'), // custom slots only
@@ -164,7 +173,8 @@ export const photos = sqliteTable(
   {
     ...syncColumns(),
     ownerType: text('owner_type', { enum: PHOTO_OWNER_TYPES }).notNull(),
-    ownerId: text('owner_id').notNull(), // medicine id, or profile id for prescriptions
+    // medicine id; for prescriptions a prescription id (older files: profile or doctor id)
+    ownerId: text('owner_id').notNull(),
     profileId: text('profile_id').notNull(),
     fileName: text('file_name').notNull(),
     byteSize: integer('byte_size').notNull(),
@@ -174,8 +184,59 @@ export const photos = sqliteTable(
     sortOrder: integer('sort_order').notNull().default(0),
     doctorId: text('doctor_id'),
     appointmentId: text('appointment_id'),
+    mimeType: text('mime_type', { enum: FILE_MIME_TYPES }).notNull().default('image/jpeg'),
+    // Original name of a PDF, shown on its tile.
+    displayName: text('display_name'),
   },
   (t) => [index('photos_local_seq').on(t.localSeq), index('photos_owner').on(t.ownerId)],
+);
+
+export const clinics = sqliteTable(
+  'clinics',
+  {
+    ...syncColumns(),
+    profileId: text('profile_id').notNull(),
+    name: text('name').notNull(),
+    branch: text('branch'),
+    address: text('address'),
+    notes: text('notes'),
+  },
+  (t) => [index('clinics_local_seq').on(t.localSeq), index('clinics_profile').on(t.profileId)],
+);
+
+// Phones, WhatsApp, email and websites of a clinic or a doctor, any number each.
+export const contacts = sqliteTable(
+  'contacts',
+  {
+    ...syncColumns(),
+    profileId: text('profile_id').notNull(),
+    ownerType: text('owner_type', { enum: CONTACT_OWNER_TYPES }).notNull(),
+    ownerId: text('owner_id').notNull(),
+    kind: text('kind', { enum: CONTACT_KINDS }).notNull(),
+    label: text('label'),
+    value: text('value').notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+  },
+  (t) => [index('contacts_local_seq').on(t.localSeq), index('contacts_owner').on(t.ownerId)],
+);
+
+export const prescriptions = sqliteTable(
+  'prescriptions',
+  {
+    ...syncColumns(),
+    profileId: text('profile_id').notNull(),
+    doctorId: text('doctor_id'),
+    clinicId: text('clinic_id'),
+    issuedOn: text('issued_on').notNull(),
+    title: text('title').notNull(), // typed by the person, never guessed
+    notes: text('notes'),
+    status: text('status', { enum: PRESCRIPTION_STATUSES }).notNull().default('active'),
+    replacesId: text('replaces_id'),
+  },
+  (t) => [
+    index('prescriptions_local_seq').on(t.localSeq),
+    index('prescriptions_profile').on(t.profileId),
+  ],
 );
 
 export const doctors = sqliteTable(
@@ -185,8 +246,9 @@ export const doctors = sqliteTable(
     profileId: text('profile_id').notNull(),
     name: text('name').notNull(),
     specialty: text('specialty'),
-    phone: text('phone'),
+    phone: text('phone'), // copied into contacts by migration 0001; kept so nothing is lost
     notes: text('notes'),
+    clinicId: text('clinic_id'),
   },
   (t) => [index('doctors_local_seq').on(t.localSeq), index('doctors_profile').on(t.profileId)],
 );
@@ -197,8 +259,17 @@ export const appointments = sqliteTable(
     ...syncColumns(),
     profileId: text('profile_id').notNull(),
     doctorId: text('doctor_id'),
+    // visit_date (+ optional visit_minute) is the truth; starts_at = that date at the time or 00:00.
     startsAt: integer('starts_at').notNull(),
     notes: text('notes'),
+    kind: text('kind', { enum: APPOINTMENT_KINDS }).notNull().default('visit'),
+    visitDate: text('visit_date').notNull().default(''),
+    visitMinute: integer('visit_minute'), // null = no fixed time
+    prescriptionId: text('prescription_id'),
+    clinicId: text('clinic_id'),
+    reminderOffsetsDays: text('reminder_offsets_days').notNull().default('[1,0]'), // JSON number[]
+    reminderMinute: integer('reminder_minute').notNull().default(540),
+    doneAt: integer('done_at'),
   },
   (t) => [
     index('appointments_local_seq').on(t.localSeq),
@@ -225,13 +296,16 @@ export const emergencyInfo = sqliteTable(
 export const SYNCED_TABLES = {
   profiles,
   profile_slot_times: profileSlotTimes,
+  clinics,
+  contacts,
+  doctors,
+  prescriptions,
   medicines,
   medicine_slots: medicineSlots,
   dose_logs: doseLogs,
   pharmacies,
   price_entries: priceEntries,
   photos,
-  doctors,
   appointments,
   emergency_info: emergencyInfo,
 } as const;
@@ -250,6 +324,7 @@ export const profileDevicePrefs = sqliteTable('profile_device_prefs', {
   remindOnDevice: integer('remind_on_device', { mode: 'boolean' }).notNull().default(false),
   missedDoseAlerts: integer('missed_dose_alerts', { mode: 'boolean' }).notNull().default(false),
   calendarExport: integer('calendar_export', { mode: 'boolean' }).notNull().default(false),
+  calendarAlerts: integer('calendar_alerts', { mode: 'boolean' }).notNull().default(true),
 });
 
 // Shared secrets are in expo-secure-store, not here.
@@ -262,6 +337,25 @@ export const peers = sqliteTable('peers', {
   lastSyncAt: integer('last_sync_at'),
   lastSyncChanges: integer('last_sync_changes'),
 });
+
+// Which profiles sync with which paired phone. Local only, never backed up.
+export const profileShares = sqliteTable(
+  'profile_shares',
+  {
+    profileId: text('profile_id').notNull(),
+    peerId: text('peer_id').notNull(),
+    state: text('state', { enum: SHARE_STATES }).notNull(),
+    /** 'out' = this phone offered the share, 'in' = the other phone did. */
+    direction: text('direction', { enum: ['in', 'out'] }).notNull(),
+    // Shown in prompts before the profile exists on this phone.
+    profileName: text('profile_name').notNull().default(''),
+    /** Control message still to deliver. */
+    notify: text('notify', { enum: ['accept', 'decline', 'unshare'] }),
+    sharedAt: integer('shared_at'),
+    backfillDone: integer('backfill_done', { mode: 'boolean' }).notNull().default(false),
+  },
+  (t) => [primaryKey({ columns: [t.profileId, t.peerId] })],
+);
 
 export const syncState = sqliteTable('sync_state', {
   peerId: text('peer_id').primaryKey(),

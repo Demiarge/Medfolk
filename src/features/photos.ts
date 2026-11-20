@@ -1,9 +1,11 @@
 import { randomUUID } from 'expo-crypto';
+import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 
 import type { PhotoOwnerType } from '@/domain/constants';
+import { checkPdf, storedFileName } from '@/domain/files';
 import type { Photo } from '@/db/queries';
 import { addPhotoRow, deletePhotoRow } from '@/db/repos/photos';
 
@@ -84,3 +86,54 @@ export function deletePhoto(photo: Photo) {
   const file = new File(photosDirectory(), photo.fileName);
   if (file.exists) file.delete();
 }
+
+export type PdfResult = 'saved' | 'cancelled' | 'tooBig' | 'notPdf';
+
+/** Picks a PDF, copies it into app storage and records it (size and sha256 for sync). */
+export async function addPdf(input: {
+  ownerType: PhotoOwnerType;
+  ownerId: string;
+  profileId: string;
+}): Promise<PdfResult> {
+  const picked = await DocumentPicker.getDocumentAsync({
+    type: 'application/pdf',
+    copyToCacheDirectory: true,
+  });
+  const asset = picked.canceled ? undefined : picked.assets[0];
+  if (!asset) return 'cancelled';
+  const source = new File(asset.uri);
+  try {
+    const check = checkPdf(asset.name, asset.size ?? source.size, asset.mimeType);
+    if (!check.ok) return check.reason;
+    const id = randomUUID();
+    const target = new File(photosDirectory(), storedFileName(id, 'application/pdf'));
+    source.copySync(target);
+    addPhotoRow({
+      ...input,
+      id,
+      fileName: target.name,
+      byteSize: target.size,
+      sha256: await target.digest('SHA-256'),
+      width: 0,
+      height: 0,
+      mimeType: 'application/pdf',
+      displayName: check.displayName,
+    });
+    return 'saved';
+  } finally {
+    if (source.exists) source.delete();
+  }
+}
+
+/** Opens a PDF in the phone's own viewer. False when no app can show it. */
+export async function openPdf(fileName: string, title?: string | null): Promise<boolean> {
+  const file = photoFile(fileName);
+  try {
+    await file.preview({ mimeType: 'application/pdf', title: title ?? undefined });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const isPdf = (photo: Pick<Photo, 'mimeType'>) => photo.mimeType === 'application/pdf';

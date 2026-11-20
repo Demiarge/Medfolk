@@ -5,13 +5,25 @@ import { Linking, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import type { PhotoOwnerType } from '@/domain/constants';
 import { usePhotos } from '@/db/queries';
-import { photoUri, pickPhoto, savePhoto, type PickedPhoto } from '@/features/photos';
+import { formatBytes } from '@/domain/files';
+import type { Photo } from '@/db/queries';
+import {
+  addPdf,
+  deletePhoto,
+  isPdf,
+  openPdf,
+  photoUri,
+  pickPhoto,
+  savePhoto,
+  type PickedPhoto,
+} from '@/features/photos';
 import { showSnackbar } from '@/state/ui-store';
 import { strings } from '@/strings';
 import { icons, useAppTheme } from '@/theme';
 
 import { AppIcon } from './AppIcon';
 import { AppText } from './AppText';
+import { ConfirmDialog } from './ConfirmDialog';
 import { ListRow } from './ListRow';
 import { Sheet } from './Sheet';
 
@@ -97,10 +109,12 @@ function SourceSheet({
   visible,
   onDismiss,
   onPicked,
+  onPdf,
 }: {
   visible: boolean;
   onDismiss: () => void;
   onPicked: (photo: PickedPhoto) => void;
+  onPdf?: () => void;
 }) {
   const pick = async (source: 'camera' | 'gallery') => {
     onDismiss();
@@ -127,8 +141,54 @@ function SourceSheet({
           title={strings.photos.gallery}
           onPress={() => void pick('gallery')}
         />
+        {onPdf ? (
+          <ListRow
+            icon={icons.pdf}
+            title={strings.prescriptions.addPdf}
+            onPress={() => {
+              onDismiss();
+              onPdf();
+            }}
+          />
+        ) : null}
       </View>
     </Sheet>
+  );
+}
+
+function PdfTile({ file, onLongPress }: { file: Photo; onLongPress: () => void }) {
+  const theme = useAppTheme();
+  const name = file.displayName ?? file.fileName;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${name}, PDF, ${formatBytes(file.byteSize)}`}
+      accessibilityHint={strings.prescriptions.pdfHint}
+      onPress={() =>
+        void openPdf(file.fileName, name).then(
+          (ok) => !ok && showSnackbar(strings.prescriptions.cantOpen),
+        )
+      }
+      onLongPress={onLongPress}
+      android_ripple={{ color: theme.colors.ripple }}
+      style={[
+        styles.center,
+        {
+          width: theme.sizes.photoThumb,
+          height: theme.sizes.photoThumb,
+          borderRadius: theme.radius.sm,
+          borderWidth: theme.sizes.stroke,
+          borderColor: theme.colors.outlineVariant,
+          backgroundColor: theme.colors.surfaceRaised,
+          padding: theme.spacing.xs,
+          gap: theme.spacing.xs,
+        },
+      ]}>
+      <AppIcon name={icons.pdf} color={theme.colors.error} />
+      <AppText variant="body-sm" numberOfLines={2} style={styles.text}>
+        {name}
+      </AppText>
+    </Pressable>
   );
 }
 
@@ -136,14 +196,25 @@ type PhotoStripProps = {
   ownerType: PhotoOwnerType;
   ownerId: string;
   profileId: string;
+  /** Prescriptions also take PDFs. */
+  allowPdf?: boolean;
 };
 
-/** Saved photos of a medicine or a profile's prescriptions. */
-export function PhotoStrip({ ownerType, ownerId, profileId }: PhotoStripProps) {
+/** Saved photos (and PDFs) of a medicine or a prescription. */
+export function PhotoStrip({ ownerType, ownerId, profileId, allowPdf }: PhotoStripProps) {
   const router = useRouter();
   const theme = useAppTheme();
-  const photos = usePhotos(ownerId);
+  const files = usePhotos(ownerId);
+  const photos = files.filter((f) => !isPdf(f));
+  const pdfs = files.filter(isPdf);
   const [choosing, setChoosing] = useState(false);
+  const [deleting, setDeleting] = useState<Photo | null>(null);
+
+  const pickPdf = async () => {
+    const result = await addPdf({ ownerType, ownerId, profileId });
+    if (result === 'tooBig') showSnackbar(strings.prescriptions.pdfTooBig);
+    if (result === 'notPdf') showSnackbar(strings.prescriptions.notPdf);
+  };
 
   const add = async (picked: PickedPhoto) => {
     try {
@@ -160,6 +231,9 @@ export function PhotoStrip({ ownerType, ownerId, profileId }: PhotoStripProps) {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ gap: theme.spacing.sm }}>
         <AddTile onPress={() => setChoosing(true)} />
+        {pdfs.map((file) => (
+          <PdfTile key={file.id} file={file} onLongPress={() => setDeleting(file)} />
+        ))}
         {photos.map((photo, index) => (
           <Thumb
             key={photo.id}
@@ -174,7 +248,24 @@ export function PhotoStrip({ ownerType, ownerId, profileId }: PhotoStripProps) {
           />
         ))}
       </ScrollView>
-      <SourceSheet visible={choosing} onDismiss={() => setChoosing(false)} onPicked={add} />
+      <SourceSheet
+        visible={choosing}
+        onDismiss={() => setChoosing(false)}
+        onPicked={add}
+        onPdf={allowPdf ? () => void pickPdf() : undefined}
+      />
+      <ConfirmDialog
+        visible={deleting != null}
+        title={strings.prescriptions.deletePdf}
+        body={deleting?.displayName ?? undefined}
+        confirmLabel={strings.common.delete}
+        destructive
+        onDismiss={() => setDeleting(null)}
+        onConfirm={() => {
+          if (deleting) deletePhoto(deleting);
+          setDeleting(null);
+        }}
+      />
     </>
   );
 }

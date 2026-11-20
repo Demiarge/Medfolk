@@ -4,6 +4,8 @@ export type IcsEvent = {
   uid: string;
   title: string;
   description?: string;
+  /** Alerts, in minutes before the start. */
+  alarms?: readonly number[];
 } & ({ date: LocalDate } | { start: number; durationMinutes: number });
 
 function escapeText(text: string): string {
@@ -69,6 +71,15 @@ export function buildIcs(
     }
     lines.push(`SUMMARY:${escapeText(e.title)}`);
     if (e.description) lines.push(`DESCRIPTION:${escapeText(e.description)}`);
+    for (const minutes of e.alarms ?? []) {
+      lines.push(
+        'BEGIN:VALARM',
+        'ACTION:DISPLAY',
+        `DESCRIPTION:${escapeText(e.title)}`,
+        `TRIGGER:-PT${Math.max(0, Math.round(minutes))}M`,
+        'END:VALARM',
+      );
+    }
     lines.push('END:VEVENT');
   }
   lines.push('END:VCALENDAR');

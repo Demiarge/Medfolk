@@ -124,7 +124,7 @@ export default function PhotoViewerScreen() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const { ownerId, start } = useLocalSearchParams<{ ownerId: string; start?: string }>();
-  const photos = usePhotos(ownerId);
+  const photos = usePhotos(ownerId).filter((p) => p.mimeType !== 'application/pdf');
   const [index, setIndex] = useState(Number(start ?? 0));
   const [zoomed, setZoomed] = useState(false);
   const [menu, setMenu] = useState(false);

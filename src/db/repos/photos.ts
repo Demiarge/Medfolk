@@ -1,6 +1,6 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 
-import type { PhotoOwnerType } from '@/domain/constants';
+import type { FileMimeType, PhotoOwnerType } from '@/domain/constants';
 
 import { photos } from '../schema';
 import { write } from '../write';
@@ -15,6 +15,8 @@ export type PhotoRowInput = {
   sha256: string;
   width: number;
   height: number;
+  mimeType?: FileMimeType;
+  displayName?: string | null;
 };
 
 export function addPhotoRow(input: PhotoRowInput) {

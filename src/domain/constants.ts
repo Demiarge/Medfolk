@@ -60,5 +60,24 @@ export type PackUnit = (typeof PACK_UNITS)[number];
 export const PHOTO_OWNER_TYPES = ['medicine', 'prescription'] as const;
 export type PhotoOwnerType = (typeof PHOTO_OWNER_TYPES)[number];
 
+export const FILE_MIME_TYPES = ['image/jpeg', 'application/pdf'] as const;
+export type FileMimeType = (typeof FILE_MIME_TYPES)[number];
+
+export const APPOINTMENT_KINDS = ['visit', 'revisit'] as const;
+export type AppointmentKind = (typeof APPOINTMENT_KINDS)[number];
+
+export const CONTACT_OWNER_TYPES = ['clinic', 'doctor'] as const;
+export type ContactOwnerType = (typeof CONTACT_OWNER_TYPES)[number];
+
+export const CONTACT_KINDS = ['phone', 'whatsapp', 'email', 'website', 'other'] as const;
+export type ContactKind = (typeof CONTACT_KINDS)[number];
+
+export const PRESCRIPTION_STATUSES = ['active', 'finished', 'replaced'] as const;
+export type PrescriptionStatus = (typeof PRESCRIPTION_STATUSES)[number];
+
+/** Local share state of one profile with one paired phone. See docs/SYNC.md. */
+export const SHARE_STATES = ['offer_out', 'offer_in', 'active', 'unshared_in'] as const;
+export type ShareState = (typeof SHARE_STATES)[number];
+
 export const APPEARANCES = ['system', 'light', 'dark'] as const;
 export type Appearance = (typeof APPEARANCES)[number];

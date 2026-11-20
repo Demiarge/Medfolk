@@ -14,7 +14,13 @@ type SqliteModule = typeof import('node:sqlite');
 
 const MIGRATIONS_DIR = join(__dirname, 'migrations');
 const SYNC_COLUMNS = ['id', 'created_at', 'updated_at', 'deleted_at', 'updated_by', 'local_seq'];
-const LOCAL_ONLY = ['app_settings', 'profile_device_prefs', 'peers', 'sync_state'];
+const LOCAL_ONLY = [
+  'app_settings',
+  'profile_device_prefs',
+  'peers',
+  'sync_state',
+  'profile_shares',
+];
 
 function loadSqlite(): SqliteModule | undefined {
   try {
@@ -26,16 +32,26 @@ function loadSqlite(): SqliteModule | undefined {
   }
 }
 
-function migratedDatabase(sqlite: SqliteModule) {
-  const db = new sqlite.DatabaseSync(':memory:');
+function journalEntries() {
   const journal = JSON.parse(
     readFileSync(join(MIGRATIONS_DIR, 'meta', '_journal.json'), 'utf8'),
   ) as Journal;
-  for (const entry of [...journal.entries].sort((a, b) => a.idx - b.idx)) {
-    const sql = readFileSync(join(MIGRATIONS_DIR, `${entry.tag}.sql`), 'utf8');
-    for (const statement of sql.split('--> statement-breakpoint')) {
-      if (statement.trim()) db.exec(statement);
-    }
+  return [...journal.entries].sort((a, b) => a.idx - b.idx);
+}
+
+function runMigration(db: InstanceType<SqliteModule['DatabaseSync']>, tag: string) {
+  const sql = readFileSync(join(MIGRATIONS_DIR, `${tag}.sql`), 'utf8');
+  for (const statement of sql.split('--> statement-breakpoint')) {
+    if (statement.trim()) db.exec(statement);
+  }
+}
+
+/** Runs migrations up to (and including) `upTo`, or all of them. */
+function migratedDatabase(sqlite: SqliteModule, upTo?: number) {
+  const db = new sqlite.DatabaseSync(':memory:');
+  for (const entry of journalEntries()) {
+    if (upTo != null && entry.idx > upTo) break;
+    runMigration(db, entry.tag);
   }
   return db;
 }
@@ -122,6 +138,69 @@ describe('schema rules', () => {
     ).run();
     const row = db.prepare('SELECT name, deleted_at FROM profiles WHERE id = ?').get('p1');
     expect(row).toEqual({ name: 'Abbu', deleted_at: 2 });
+    db.close();
+  });
+
+  it('0001 keeps old data: slot profiles, visit dates, doctor phones, existing pairs shared', () => {
+    const db = migratedDatabase(sqlite!, 0);
+    const sync = (id: string, seq: number) =>
+      `'${id}', 1000, '001763712000000-0000${seq}', NULL, 'dev-a', ${seq}`;
+    db.exec(`
+      INSERT INTO profiles VALUES (${sync('p1', 1)}, 'Abbu', 'sky', 0);
+      INSERT INTO profiles (id, created_at, updated_at, deleted_at, updated_by, local_seq, name, color, sort_order)
+        VALUES ('p2', 1000, '001763712000000-00002', 5, 'dev-a', 2, 'Gone', 'pink', 1);
+      INSERT INTO medicines (id, created_at, updated_at, deleted_at, updated_by, local_seq, profile_id, name, type,
+        dose_unit, course_start_date) VALUES (${sync('m1', 3)}, 'p1', 'Napa', 'tablet', 'piece', '2026-11-01');
+      INSERT INTO medicine_slots (id, created_at, updated_at, deleted_at, updated_by, local_seq, medicine_id, slot, amount)
+        VALUES (${sync('m1:morning', 4)}, 'm1', 'morning', 1);
+      INSERT INTO doctors (id, created_at, updated_at, deleted_at, updated_by, local_seq, profile_id, name, phone)
+        VALUES (${sync('d1', 5)}, 'p1', 'Dr Rahman', ' 01711 000000 ');
+      INSERT INTO doctors (id, created_at, updated_at, deleted_at, updated_by, local_seq, profile_id, name, phone)
+        VALUES (${sync('d2', 6)}, 'p1', 'Dr Noor', NULL);
+      INSERT INTO appointments (id, created_at, updated_at, deleted_at, updated_by, local_seq, profile_id, starts_at)
+        VALUES (${sync('a1', 7)}, 'p1', 1795406400000);
+      INSERT INTO peers (device_id, name, paired_at) VALUES ('peer-b', 'Ammu phone', 42);
+    `);
+    runMigration(db, journalEntries()[1]!.tag);
+
+    expect(db.prepare('SELECT profile_id FROM medicine_slots').get()).toEqual({ profile_id: 'p1' });
+    expect(db.prepare('SELECT * FROM contacts').all()).toEqual([
+      {
+        id: 'doctor-phone:d1',
+        created_at: 1000,
+        updated_at: '001763712000000-00005',
+        deleted_at: null,
+        updated_by: 'dev-a',
+        local_seq: 5,
+        profile_id: 'p1',
+        owner_type: 'doctor',
+        owner_id: 'd1',
+        kind: 'phone',
+        label: null,
+        value: '01711 000000',
+        sort_order: 0,
+      },
+    ]);
+    const visit = db.prepare('SELECT visit_date, visit_minute, kind FROM appointments').get() as {
+      visit_date: string;
+      visit_minute: number;
+      kind: string;
+    };
+    expect(visit.kind).toBe('visit');
+    expect(visit.visit_date).toMatch(/^2026-11-2[23]$/);
+    expect(visit.visit_minute).toBeGreaterThanOrEqual(0);
+    expect(db.prepare('SELECT * FROM profile_shares').all()).toEqual([
+      {
+        profile_id: 'p1',
+        peer_id: 'peer-b',
+        state: 'active',
+        direction: 'out',
+        profile_name: 'Abbu',
+        notify: null,
+        shared_at: 42,
+        backfill_done: 1,
+      },
+    ]);
     db.close();
   });
 });

@@ -39,4 +39,16 @@ describe('ics export', () => {
     const unfolded = long.replace(/\r\n /g, '');
     expect(unfolded).toContain(`SUMMARY:${'ঔষধ'.repeat(40)}`);
   });
+
+  it('adds a VALARM per alert, inside its event', () => {
+    const withAlarms = buildIcs(
+      [{ uid: 'v@medfolk', title: 'Revisit', date: '2026-12-07', alarms: [900, 5220] }],
+      0,
+      'Medfolk',
+    ).split('\r\n');
+    expect(withAlarms.filter((l) => l === 'BEGIN:VALARM')).toHaveLength(2);
+    expect(withAlarms).toContain('TRIGGER:-PT900M');
+    expect(withAlarms).toContain('TRIGGER:-PT5220M');
+    expect(withAlarms.indexOf('END:VEVENT')).toBeGreaterThan(withAlarms.lastIndexOf('END:VALARM'));
+  });
 });

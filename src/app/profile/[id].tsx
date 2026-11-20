@@ -12,7 +12,6 @@ import { EmptyState } from '@/components/EmptyState';
 import { FormSection, SwitchRow, TimeField } from '@/components/Fields';
 import { IconButton } from '@/components/IconButton';
 import { ListRow } from '@/components/ListRow';
-import { PhotoStrip } from '@/components/PhotoStrip';
 import { setProfileFilter } from '@/components/ProfileSwitcher';
 import { Screen } from '@/components/Screen';
 import { Sheet } from '@/components/Sheet';
@@ -21,7 +20,13 @@ import { DAY_SLOTS } from '@/domain/constants';
 import { todayLocal } from '@/domain/dates';
 import { slotMinute } from '@/domain/schedule';
 import { useDevicePrefs, useMedicines, useProfiles, useSlotTimes } from '@/db/queries';
-import { useAppointments, useDoctors, useEmergency } from '@/db/repos/care';
+import {
+  useAppointments,
+  useClinics,
+  useContacts,
+  useDoctors,
+  useEmergency,
+} from '@/db/repos/care';
 import {
   deleteProfile,
   setDevicePref,
@@ -29,11 +34,13 @@ import {
   setSlotTime,
   updateProfile,
 } from '@/db/repos/profiles';
-import { toggleCalendarExport } from '@/features/calendar-export';
+import { refreshCalendarExport, toggleCalendarExport } from '@/features/calendar-export';
+import { CallSheet } from '@/features/Contacts';
+import { PrescriptionsSection, useVisitWhen } from '@/features/Prescriptions';
 import { dial } from '@/features/CareForms';
 import { requestNotifications } from '@/features/reminders';
 import { shareDoctorReport } from '@/features/report';
-import { formatRelativeDate, useFormatters } from '@/format';
+import { ShareSection, sharedWithNames, useSharedBy } from '@/features/Sharing';
 import { useNow } from '@/hooks/use-now';
 import { showSnackbar } from '@/state/ui-store';
 import { strings } from '@/strings';
@@ -86,10 +93,16 @@ export default function ProfileScreen() {
   const [renaming, setRenaming] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [making, setMaking] = useState(false);
-  const f = useFormatters();
+  const sharedBy = useSharedBy(id);
+  const sharedWith = confirmDelete ? sharedWithNames(id) : [];
   const now = useNow();
   const doctors = useDoctors(id);
-  const upcoming = useAppointments(id).filter((a) => a.startsAt >= now - 60 * 60 * 1000);
+  const today = todayLocal(now);
+  const upcoming = useAppointments(id).filter((a) => !a.doneAt && a.visitDate >= today);
+  const clinics = useClinics(id);
+  const contacts = useContacts(id);
+  const [callingDoctor, setCallingDoctor] = useState<string | null>(null);
+  const visitWhen = useVisitWhen();
   const emergency = useEmergency(id);
   const emergencySummary =
     [
@@ -117,6 +130,11 @@ export default function ProfileScreen() {
           <AppText variant="headline-lg" accessibilityRole="header">
             {profile.name}
           </AppText>
+          {sharedBy ? (
+            <AppText variant="body-md" tone="variant">
+              {strings.share.sharedBy(sharedBy)}
+            </AppText>
+          ) : null}
         </View>
         <AppButton variant="text" label={strings.common.edit} onPress={() => setRenaming(true)} />
       </View>
@@ -158,6 +176,23 @@ export default function ProfileScreen() {
         value={prefs?.calendarExport ?? false}
         onValueChange={(on) => void toggleCalendarExport(profile.id, on)}
       />
+      {prefs?.calendarExport ? (
+        <>
+          <SwitchRow
+            icon={icons.bell}
+            title={strings.visits.alertsToggle}
+            subtitle={strings.visits.alertsHint}
+            value={prefs.calendarAlerts}
+            onValueChange={(on) => {
+              setDevicePref(profile.id, 'calendarAlerts', on);
+              void refreshCalendarExport();
+            }}
+          />
+          <AppText variant="body-md" tone="variant">
+            {strings.visits.exportNote}
+          </AppText>
+        </>
+      ) : null}
 
       <FormSection title={strings.care.emergency}>
         <ListRow
@@ -191,9 +226,9 @@ export default function ProfileScreen() {
             return (
               <ListRow
                 key={a.id}
-                icon={icons.appointment}
-                title={doctor ? strings.care.visitWith(doctor.name) : strings.care.visit}
-                subtitle={`${formatRelativeDate(todayLocal(a.startsAt))}, ${f.clock(a.startsAt)}`}
+                icon={a.kind === 'revisit' ? icons.revisit : icons.appointment}
+                title={strings.visits.title(strings.visits.kinds[a.kind], doctor?.name ?? null)}
+                subtitle={visitWhen(a, today)}
                 onPress={() =>
                   router.push({
                     pathname: '/appointment/[id]',
@@ -221,15 +256,17 @@ export default function ProfileScreen() {
             key={d.id}
             icon={icons.doctor}
             title={d.name}
-            subtitle={[d.specialty, d.phone].filter(Boolean).join(' · ') || undefined}
+            subtitle={
+              [d.specialty, clinics.find((c) => c.id === d.clinicId)?.name]
+                .filter(Boolean)
+                .join(' · ') || undefined
+            }
             trailing={
-              d.phone ? (
-                <IconButton
-                  icon={icons.call}
-                  accessibilityLabel={strings.care.call(d.name)}
-                  onPress={() => dial(d.phone!)}
-                />
-              ) : undefined
+              <IconButton
+                icon={icons.call}
+                accessibilityLabel={strings.care.call(d.name)}
+                onPress={() => setCallingDoctor(d.id)}
+              />
             }
             onPress={() =>
               router.push({
@@ -249,6 +286,36 @@ export default function ProfileScreen() {
           }
         />
       </FormSection>
+
+      <FormSection title={strings.clinics.group}>
+        {clinics.length === 0 ? (
+          <AppText variant="body-md" tone="variant">
+            {strings.clinics.none}
+          </AppText>
+        ) : null}
+        {clinics.map((c) => (
+          <ListRow
+            key={c.id}
+            icon={icons.clinic}
+            title={c.name}
+            subtitle={[c.branch, c.address].filter(Boolean).join(' · ') || undefined}
+            onPress={() =>
+              router.push({ pathname: '/clinic/[id]', params: { id: c.id, profileId: profile.id } })
+            }
+            divider
+          />
+        ))}
+        <AppButton
+          variant="text"
+          icon={icons.add}
+          label={strings.clinics.add}
+          onPress={() =>
+            router.push({ pathname: '/clinic/new', params: { profileId: profile.id } })
+          }
+        />
+      </FormSection>
+
+      <PrescriptionsSection profileId={profile.id} />
 
       <FormSection title={strings.report.title}>
         <ListRow
@@ -283,9 +350,21 @@ export default function ProfileScreen() {
         />
       </FormSection>
 
-      <FormSection title={strings.profiles.prescriptions}>
-        <PhotoStrip ownerType="prescription" ownerId={profile.id} profileId={profile.id} />
-      </FormSection>
+      <ShareSection profileId={profile.id} name={profile.name} />
+
+      {(() => {
+        const doctor = doctors.find((d) => d.id === callingDoctor);
+        return (
+          <CallSheet
+            visible={doctor != null}
+            onDismiss={() => setCallingDoctor(null)}
+            title={strings.contacts.sheetTitle(doctor?.name ?? '')}
+            doctor={doctor}
+            clinic={clinics.find((c) => c.id === doctor?.clinicId)}
+            contacts={contacts}
+          />
+        );
+      })()}
 
       <View style={{ marginTop: theme.spacing.xl }}>
         <AppButton
@@ -306,7 +385,11 @@ export default function ProfileScreen() {
       <ConfirmDialog
         visible={confirmDelete}
         title={strings.profiles.deleteTitle(profile.name)}
-        body={strings.profiles.deleteBody}
+        body={
+          sharedWith.length
+            ? `${strings.profiles.deleteBody} ${strings.share.deleteSharedBody(sharedWith.join(', '))}`
+            : strings.profiles.deleteBody
+        }
         confirmLabel={strings.common.delete}
         destructive
         onDismiss={() => setConfirmDelete(false)}

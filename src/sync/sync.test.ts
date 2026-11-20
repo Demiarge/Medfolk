@@ -3,6 +3,7 @@ import { formatHlc } from './hlc';
 import { MemoryStore } from './memory-store';
 import { shouldApply } from './merge';
 import { runSession, SyncError } from './session';
+import { answerOffer, settleUnshared, shareLocal, stopLocal } from './sharing';
 import { hmac, sha, wire } from './testing';
 import type { LineConnection } from './types';
 
@@ -18,7 +19,36 @@ function phone(id: string) {
 
 const SECRET = 'a1b2c3d4';
 
-async function sync(x: MemoryStore, y: MemoryStore) {
+/** Shares the given profiles between two phones as if accepted long ago. */
+function shareBoth(x: MemoryStore, y: MemoryStore, profiles: string[]) {
+  for (const [me, other] of [
+    [x, y],
+    [y, x],
+  ] as const) {
+    for (const profileId of profiles) {
+      me.saveShares({
+        upsert: [
+          {
+            profileId,
+            peerId: other.deviceId,
+            state: 'active',
+            direction: me === x ? 'out' : 'in',
+            profileName: profileId,
+            notify: null,
+            sharedAt: 0,
+            backfillDone: true,
+          },
+        ],
+        remove: [],
+        events: [],
+      });
+    }
+  }
+}
+
+// The older tests are about merging, not sharing: they share p1–p3 unless told not to.
+async function sync(x: MemoryStore, y: MemoryStore, autoShare = true) {
+  if (autoShare && x.shares(y.deviceId).length === 0) shareBoth(x, y, ['p1', 'p2', 'p3']);
   const [cx, cy] = wire();
   const secrets = (id: string) => (id === x.deviceId || id === y.deviceId ? SECRET : null);
   const chX = secureChannel(cx, { me: x.deviceId, peerId: y.deviceId, secretFor: secrets, hmac });
@@ -214,5 +244,198 @@ describe('secure channel', () => {
     const chB = secureChannel(cy, { me: 'B', peerId: 'A', secretFor: () => SECRET, hmac });
     chB.send({ type: 'hello', deviceId: 'B', schema: 999, after: 0 });
     await expect(runSession(a, chA, 'B')).rejects.toEqual(new SyncError('schema'));
+  });
+});
+
+describe('per-profile sharing', () => {
+  const offer = (from: MemoryStore, to: MemoryStore, profileId: string, name = profileId) =>
+    from.saveShares(
+      shareLocal(
+        from.shares(to.deviceId).find((r) => r.profileId === profileId),
+        profileId,
+        to.deviceId,
+        name,
+        now(),
+      ),
+    );
+  const row = (store: MemoryStore, peer: MemoryStore, profileId: string) =>
+    store.shares(peer.deviceId).find((r) => r.profileId === profileId);
+
+  it('sends only shared profiles, and only the pharmacy names they use', async () => {
+    const a = phone('A');
+    const b = phone('B');
+    shareBoth(a, b, ['p1']);
+    a.edit('profiles', 'p1', { name: 'Abbu' });
+    a.edit('profiles', 'p2', { name: 'Ammu' });
+    a.edit('medicines', 'm1', { profileId: 'p1', name: 'Napa' });
+    a.edit('medicines', 'm2', { profileId: 'p2', name: 'Seclo' });
+    a.edit('pharmacies', 'pharmacy:lazz', { name: 'Lazz' });
+    a.edit('pharmacies', 'pharmacy:tamanna', { name: 'Tamanna' });
+    a.edit('price_entries', 'x1', { profileId: 'p1', pharmacyId: 'pharmacy:lazz' });
+    a.edit('price_entries', 'x2', { profileId: 'p2', pharmacyId: 'pharmacy:tamanna' });
+    await sync(a, b, false);
+    expect(b.get('profiles', 'p1')).toBeDefined();
+    expect(b.get('medicines', 'm1')).toBeDefined();
+    expect(b.get('profiles', 'p2')).toBeUndefined();
+    expect(b.get('medicines', 'm2')).toBeUndefined();
+    expect(b.get('price_entries', 'x2')).toBeUndefined();
+    expect(b.get('pharmacies', 'pharmacy:lazz')).toBeDefined();
+    expect(b.get('pharmacies', 'pharmacy:tamanna')).toBeUndefined();
+  });
+
+  it('ignores incoming rows of profiles not shared with the sender', async () => {
+    const a = phone('A');
+    const b = phone('B');
+    shareBoth(a, b, ['p1']);
+    // B thinks p2 is shared as well; A must still refuse it.
+    b.saveShares({
+      upsert: [{ ...row(b, a, 'p1')!, profileId: 'p2' }],
+      remove: [],
+      events: [],
+    });
+    b.edit('profiles', 'p2', { name: 'Not for A' });
+    b.edit('profiles', 'p1', { name: 'Abbu' });
+    const [ra] = await sync(a, b, false);
+    expect(a.get('profiles', 'p2')).toBeUndefined();
+    expect(a.get('profiles', 'p1')?.name).toBe('Abbu');
+    expect(ra.ignored).toBe(1);
+  });
+
+  it('offer, accept, then the whole history moves, deletes included', async () => {
+    const a = phone('A');
+    const b = phone('B');
+    shareBoth(a, b, ['p1']);
+    a.edit('profiles', 'p2', { name: 'Ammu' });
+    a.edit('medicines', 'old', { profileId: 'p2', name: 'Old' }, true);
+    a.edit('dose_logs', 'd1', { profileId: 'p2', status: 'taken' });
+    await sync(a, b, false); // cursors move past p2's rows; none of them go yet
+    expect(b.get('profiles', 'p2')).toBeUndefined();
+
+    offer(a, b, 'p2', 'Ammu');
+    const [, rb] = await sync(a, b, false);
+    expect(rb.events).toEqual([{ kind: 'offered', profileId: 'p2', name: 'Ammu' }]);
+    expect(row(b, a, 'p2')?.state).toBe('offer_in');
+    expect(b.get('profiles', 'p2')).toBeUndefined();
+
+    b.saveShares(answerOffer(row(b, a, 'p2')!, true, now()));
+    const [ra, rb2] = await sync(a, b, false);
+    expect(ra.events).toEqual([{ kind: 'accepted', profileId: 'p2' }]);
+    expect(rb2.sharesChanged).toBe(true);
+    await sync(a, b, false); // the backfill session
+    expect(b.get('profiles', 'p2')?.name).toBe('Ammu');
+    expect(b.get('medicines', 'old')?.deletedAt).not.toBeNull();
+    expect(b.get('dose_logs', 'd1')).toBeDefined();
+    expect(row(a, b, 'p2')).toMatchObject({ state: 'active', backfillDone: true, notify: null });
+    expect(row(b, a, 'p2')).toMatchObject({ state: 'active', notify: null });
+
+    advance();
+    b.edit('dose_logs', 'd2', { profileId: 'p2', status: 'taken' });
+    await sync(a, b, false);
+    expect(a.get('dose_logs', 'd2')).toBeDefined();
+  });
+
+  it('a declined offer changes nothing on either phone', async () => {
+    const a = phone('A');
+    const b = phone('B');
+    a.edit('profiles', 'p2', { name: 'Ammu' });
+    offer(a, b, 'p2', 'Ammu');
+    await sync(a, b, false);
+    b.saveShares(answerOffer(row(b, a, 'p2')!, false, now()));
+    const [ra] = await sync(a, b, false);
+    expect(ra.events).toEqual([{ kind: 'declined', profileId: 'p2', name: 'Ammu' }]);
+    expect(a.shares('B')).toEqual([]);
+    expect(b.shares('A')).toEqual([]);
+    await sync(a, b, false);
+    expect(b.get('profiles', 'p2')).toBeUndefined();
+  });
+
+  it('both phones offering the same profile counts as yes', async () => {
+    const a = phone('A');
+    const b = phone('B');
+    a.edit('profiles', 'p1', { name: 'Abbu' });
+    offer(a, b, 'p1');
+    offer(b, a, 'p1');
+    await sync(a, b, false);
+    await sync(a, b, false);
+    await sync(a, b, false);
+    expect(row(a, b, 'p1')?.state).toBe('active');
+    expect(row(b, a, 'p1')?.state).toBe('active');
+    expect(b.get('profiles', 'p1')?.name).toBe('Abbu');
+  });
+
+  it('unshare and keep: the copy stays, new edits stop', async () => {
+    const a = phone('A');
+    const b = phone('B');
+    shareBoth(a, b, ['p1']);
+    a.edit('profiles', 'p1', { name: 'Abbu' });
+    await sync(a, b, false);
+    a.saveShares(stopLocal(row(a, b, 'p1')));
+    const [, rb] = await sync(a, b, false);
+    expect(rb.events).toEqual([
+      { kind: 'unshared', profileId: 'p1', name: 'p1', askKeepOrRemove: true },
+    ]);
+    expect(a.shares('B')).toEqual([]);
+    b.saveShares(settleUnshared(row(b, a, 'p1')!));
+    advance();
+    a.edit('profiles', 'p1', { name: 'Abbu (new)' });
+    await sync(a, b, false);
+    expect(b.get('profiles', 'p1')?.name).toBe('Abbu');
+  });
+
+  it('unshare and remove: gone here only, and back if shared again', async () => {
+    const a = phone('A');
+    const b = phone('B');
+    shareBoth(a, b, ['p1']);
+    a.edit('profiles', 'p1', { name: 'Abbu' });
+    a.edit('medicines', 'm1', { name: 'Napa' });
+    await sync(a, b, false);
+    a.saveShares(stopLocal(row(a, b, 'p1')));
+    await sync(a, b, false);
+    b.saveShares(settleUnshared(row(b, a, 'p1')!));
+    b.removeProfileLocally('p1');
+    expect(b.count('medicines', true)).toBe(0);
+    await sync(a, b, false);
+    expect(a.get('medicines', 'm1')?.deletedAt).toBeNull();
+
+    offer(a, b, 'p1', 'Abbu');
+    await sync(a, b, false);
+    b.saveShares(answerOffer(row(b, a, 'p1')!, true, now()));
+    await sync(a, b, false);
+    await sync(a, b, false);
+    expect(b.get('medicines', 'm1')?.deletedAt).toBeNull();
+    expect(b.get('profiles', 'p1')?.deletedAt).toBeNull();
+  });
+
+  it('relays a profile through a third phone that shares it on', async () => {
+    const a = phone('A');
+    const b = phone('B');
+    const c = phone('C');
+    shareBoth(a, b, ['p1']);
+    shareBoth(b, c, ['p1']);
+    a.edit('profiles', 'p1', { name: 'Abbu' });
+    a.edit('profiles', 'p2', { name: 'Ammu' });
+    await sync(a, b, false);
+    await sync(b, c, false);
+    expect(c.get('profiles', 'p1')?.name).toBe('Abbu');
+    expect(c.get('profiles', 'p2')).toBeUndefined();
+    advance();
+    c.edit('dose_logs', 'd1', { profileId: 'p1', status: 'taken' });
+    await sync(b, c, false);
+    await sync(a, b, false);
+    expect(a.get('dose_logs', 'd1')).toBeDefined();
+  });
+
+  it('sends files only for shared profiles', async () => {
+    const a = phone('A');
+    const b = phone('B');
+    shareBoth(a, b, ['p1']);
+    a.files.set('f1', 'one');
+    a.files.set('f2', 'two');
+    a.edit('photos', 'f1', { profileId: 'p1', sha256: sha('one') });
+    a.edit('photos', 'f2', { profileId: 'p2', sha256: sha('two') });
+    await sync(a, b, false);
+    expect(b.files.get('f1')).toBe('one');
+    expect(b.files.has('f2')).toBe(false);
+    expect(await a.readPhoto('B', 'f2')).toBeNull();
   });
 });

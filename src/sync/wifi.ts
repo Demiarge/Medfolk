@@ -30,7 +30,7 @@ import {
 } from './pairing';
 import { deleteSecret, loadSecrets, saveSecret, secretFor } from './secrets';
 import { runSession, SyncError, type SessionResult } from './session';
-import { createSqliteStore } from './sqlite-store';
+import { createSqliteStore, readShares, saveShareChange } from './sqlite-store';
 import type { LineConnection } from './types';
 
 const SERVICE_TYPE = '_medfolk._tcp';
@@ -206,8 +206,27 @@ async function finishSession(peerId: string, result: SessionResult, options: Syn
     void checkMissedAlerts();
   }
   const name = getPeer(peerId)?.name ?? '';
-  if (!options.quiet || result.received > 0)
-    showSnackbar(strings.sync.synced(name, result.received));
+  for (const e of result.events) {
+    if (e.kind === 'accepted') showSnackbar(strings.share.acceptedBy(name));
+    if (e.kind === 'declined') showSnackbar(strings.share.declinedBy(name, e.name));
+    if (e.kind === 'unshared' && !e.askKeepOrRemove) {
+      showSnackbar(strings.share.stoppedBy(name, e.name));
+    }
+  }
+  if (result.ignored > 0 && __DEV__) {
+    console.warn(`sync: ${name} sent ${result.ignored} rows of profiles not shared with it`);
+  }
+  if (!options.quiet || result.received > 0) {
+    showSnackbar(strings.sync.synced(name, result.received, result.ignored));
+  }
+  // A share was just accepted or changed: its data moves in the next session.
+  if (result.sharesChanged) setTimeout(() => void syncWith(peerId, { quiet: true }), 1500);
+}
+
+/** Share switches and answers call this so the other phone hears about it soon. */
+export function requestSync(peerId: string) {
+  lastAttempt.delete(peerId);
+  void syncWith(peerId, { quiet: true });
 }
 
 function reportFailure(peerId: string, error: unknown, options: SyncOptions) {
@@ -502,6 +521,7 @@ export async function pairWithCode(code: string): Promise<PairResult> {
 
 export async function unpair(peerId: string) {
   removePeer(peerId);
+  saveShareChange({ upsert: [], remove: readShares(peerId), events: [] });
   setNearby(peerId, false);
   await deleteSecret(peerId);
 }

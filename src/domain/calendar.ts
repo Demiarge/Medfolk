@@ -74,7 +74,16 @@ export function visibleDots<T>(items: readonly T[], max = 3): { shown: T[]; more
 export type CalendarEvent =
   | { kind: 'courseEnd'; date: LocalDate; profileId: string; medicineId: string }
   | { kind: 'refill'; date: LocalDate; profileId: string; medicineId: string }
-  | { kind: 'appointment'; date: LocalDate; profileId: string; id: string; at: number };
+  | {
+      kind: 'appointment';
+      date: LocalDate;
+      profileId: string;
+      id: string;
+      /** Minutes after midnight; null when the visit has no fixed time. */
+      minute: number | null;
+      visitKind: 'visit' | 'revisit';
+      doctorId: string | null;
+    };
 
 type EventMedicine = {
   id: string;

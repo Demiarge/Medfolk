@@ -4,8 +4,9 @@ import * as Sharing from 'expo-sharing';
 import { Linking } from 'react-native';
 
 import { daysLeftByMedicine, medicineEvents } from '@/domain/calendar';
-import { addDays, atLocal, todayLocal } from '@/domain/dates';
+import { addDays, todayLocal } from '@/domain/dates';
 import { buildIcs, type IcsEvent } from '@/domain/ics';
+import { calendarAlarmMinutes } from '@/domain/visits';
 import { read, readStockTotals } from '@/db/queries';
 import { readCare } from '@/db/repos/care';
 import { setDevicePref } from '@/db/repos/profiles';
@@ -20,8 +21,15 @@ const utcMidnight = (date: string) =>
   Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)) - 1, Number(date.slice(8, 10)));
 const VISIT_MINUTES = 30;
 
-/** Course ends, refill dates and visits for these profiles over the next 90 days. */
-export function exportableEvents(profileIds: ReadonlySet<string>, now = Date.now()): IcsEvent[] {
+/**
+ * Course ends, refill dates and visits for these profiles over the next 90 days. Visits carry
+ * alerts when `withAlerts` says so for their profile.
+ */
+export function exportableEvents(
+  profileIds: ReadonlySet<string>,
+  now = Date.now(),
+  withAlerts: (profileId: string) => boolean = () => true,
+): IcsEvent[] {
   const today = todayLocal(now);
   const to = addDays(today, HORIZON_DAYS);
   const profiles = new Map(read.profiles().map((p) => [p.id, p]));
@@ -42,16 +50,22 @@ export function exportableEvents(profileIds: ReadonlySet<string>, now = Date.now
   }
   const doctors = new Map(readCare.doctors().map((d) => [d.id, d]));
   for (const a of readCare.appointments()) {
-    if (!profileIds.has(a.profileId) || a.startsAt < now || a.startsAt > atLocal(to, 0)) continue;
+    if (!profileIds.has(a.profileId) || a.doneAt != null || !a.visitDate) continue;
+    if (a.visitDate < today || a.visitDate > to) continue;
     const who = profiles.get(a.profileId)?.name ?? '';
     const doctor = a.doctorId ? doctors.get(a.doctorId)?.name : undefined;
-    out.push({
+    const base = {
       uid: `visit-${a.id}@medfolk`,
-      title: strings.calendarExport.visit(doctor ?? strings.care.visit, who),
+      title: strings.calendarExport.visit(doctor ?? strings.visits.kinds[a.kind], who),
       description: a.notes ?? undefined,
-      start: a.startsAt,
-      durationMinutes: VISIT_MINUTES,
-    });
+      alarms: withAlerts(a.profileId) ? calendarAlarmMinutes(a) : [],
+    };
+    // A visit with no fixed time is an all-day event.
+    out.push(
+      a.visitMinute == null
+        ? { ...base, date: a.visitDate }
+        : { ...base, start: a.startsAt, durationMinutes: VISIT_MINUTES },
+    );
   }
   return out;
 }
@@ -108,7 +122,13 @@ async function rebuild() {
   if (!permission.granted) return;
   for (const c of await findCalendars()) await c.delete();
   if (ids.size === 0) return;
-  const events = exportableEvents(ids);
+  const alerts = new Set(
+    read
+      .devicePrefs()
+      .filter((p) => p.calendarAlerts)
+      .map((p) => p.profileId),
+  );
+  const events = exportableEvents(ids, Date.now(), (id) => alerts.has(id));
   if (!events.length) return;
   const calendar = await Calendar.createCalendar({
     title: strings.calendarExport.calendarName,
@@ -129,6 +149,7 @@ async function rebuild() {
         endDate: new Date(utcMidnight(addDays(e.date, 1))),
         allDay: true,
         timeZone: 'UTC',
+        alarms: (e.alarms ?? []).map((m) => ({ relativeOffset: -m })),
       });
     } else {
       await calendar.createEvent({
@@ -136,6 +157,7 @@ async function rebuild() {
         notes: e.description,
         startDate: new Date(e.start),
         endDate: new Date(e.start + e.durationMinutes * 60_000),
+        alarms: (e.alarms ?? []).map((m) => ({ relativeOffset: -m })),
       });
     }
   }

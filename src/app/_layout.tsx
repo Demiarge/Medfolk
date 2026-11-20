@@ -16,11 +16,17 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { setProfileFilter } from '@/components/ProfileSwitcher';
 import { PairConfirm } from '@/components/PairConfirm';
 import { LockGate } from '@/features/AppLockUI';
+import { SharePrompts } from '@/features/Sharing';
 import { StartupError } from '@/components/StartupError';
 import { db } from '@/db/client';
 import migrations from '@/db/migrations/migrations';
 import { startAppLock } from '@/features/app-lock';
-import { handleReminderAction, reminderProfileId } from '@/features/reminders';
+import {
+  ACTION_CALL_CLINIC,
+  handleReminderAction,
+  reminderProfileId,
+  visitData,
+} from '@/features/reminders';
 import { bootstrap, refreshOutside } from '@/startup/bootstrap';
 import { startWifiSync, stopWifiSync } from '@/sync/wifi';
 import { AppThemeProvider } from '@/theme/AppThemeProvider';
@@ -31,6 +37,28 @@ function onReminderResponse(
   response: Notifications.NotificationResponse,
   router: ReturnType<typeof useRouter>,
 ) {
+  const visit = visitData(response.notification.request.content);
+  if (visit) {
+    const call = response.actionIdentifier === ACTION_CALL_CLINIC ? '1' : undefined;
+    if (visit.prescriptionId) {
+      router.navigate({
+        pathname: '/prescription/[id]',
+        params: { id: visit.prescriptionId, profileId: visit.profileId, call },
+      });
+    } else if (call && visit.doctorId) {
+      router.navigate({
+        pathname: '/doctor/[id]',
+        params: { id: visit.doctorId, profileId: visit.profileId, call },
+      });
+    } else {
+      router.navigate({
+        pathname: '/appointment/[id]',
+        params: { id: visit.appointmentId, profileId: visit.profileId },
+      });
+    }
+    void Notifications.clearLastNotificationResponseAsync();
+    return;
+  }
   if (response.actionIdentifier === Notifications.DEFAULT_ACTION_IDENTIFIER) {
     // Tapping the reminder opens Today for that profile.
     const profileId = reminderProfileId(response);
@@ -129,6 +157,7 @@ export default function RootLayout() {
           </Stack>
         )}
         {failure ? null : <PairConfirm />}
+        {failure ? null : <SharePrompts />}
         {failure ? null : <LockGate />}
       </AppThemeProvider>
     </GestureHandlerRootView>

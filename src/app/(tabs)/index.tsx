@@ -26,6 +26,7 @@ import {
 } from '@/db/queries';
 import { markDose, takeAsNeeded, undoDose } from '@/db/repos/doses';
 import { needsAutostart, openAutostartSettings } from '@/features/device-health';
+import { VisitCards } from '@/features/VisitCards';
 import { requestExactAlarms, requestNotifications } from '@/features/reminders';
 import {
   doseText,
@@ -377,6 +378,7 @@ export default function TodayScreen() {
           onSecondary={() => void updateSetting('autostartHintDone', true)}
         />
       ) : null}
+      <VisitCards profileId={profile?.id} />
       {body}
     </Screen>
   );

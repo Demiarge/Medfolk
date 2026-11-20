@@ -32,6 +32,8 @@ export type MedicineInput = {
   custom: CustomSlotInput[];
   /** undefined = leave stock as it is; null = stop tracking. */
   stockQty?: number | null;
+  /** undefined = leave the link as it is. */
+  prescriptionId?: string | null;
 };
 
 type SlotRow = typeof medicineSlots.$inferSelect;
@@ -52,7 +54,7 @@ function reconcileSlots(w: Writer, medicineId: string, input: MedicineInput) {
     if (!current) {
       w.tx
         .insert(medicineSlots)
-        .values({ id, medicineId, ...values, ...w.created() })
+        .values({ id, medicineId, profileId: input.profileId, ...values, ...w.created() })
         .run();
       return;
     }
@@ -63,7 +65,7 @@ function reconcileSlots(w: Writer, medicineId: string, input: MedicineInput) {
     if (!unchanged) {
       w.tx
         .update(medicineSlots)
-        .set({ ...values, ...w.meta(), deletedAt: null })
+        .set({ ...values, profileId: input.profileId, ...w.meta(), deletedAt: null })
         .where(eq(medicineSlots.id, id))
         .run();
     }
@@ -114,6 +116,7 @@ export function saveMedicine(input: MedicineInput, existingId?: string): string 
       asNeededAmount: input.asNeededAmount,
       courseStartDate: input.courseStartDate,
       courseDays: input.courseDays,
+      ...(input.prescriptionId !== undefined ? { prescriptionId: input.prescriptionId } : {}),
       ...(input.stockQty !== undefined
         ? { stockQty: input.stockQty, stockCountedAt: input.stockQty == null ? null : w.now }
         : {}),

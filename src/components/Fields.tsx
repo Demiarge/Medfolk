@@ -63,6 +63,15 @@ export function DateField({ label, value, onChange }: DateFieldProps) {
   );
 }
 
+/** Opens the date picker on its own, for buttons like "Pick a date". */
+export function pickDate(initial: LocalDate, onPick: (date: LocalDate) => void) {
+  DateTimePickerAndroid.open({
+    value: localDateToDate(initial),
+    mode: 'date',
+    onValueChange: (_event, date) => onPick(toLocalDate(date)),
+  });
+}
+
 type TimeFieldProps = { label: string; minute: number; onChange: (minute: number) => void };
 
 export function TimeField({ label, minute, onChange }: TimeFieldProps) {

@@ -52,6 +52,15 @@ export function buildReportHtml(profileId: string, now = Date.now()): string {
     .filter((m) => m.profileId === profileId)
     .filter((m) => !isCourseFinished({ startDate: m.courseStartDate, days: m.courseDays }, today));
   const emergency = readCare.emergency(profileId);
+  const doctorById = new Map(readCare.doctors(profileId).map((d) => [d.id, d]));
+  const clinicById = new Map(readCare.clinics(profileId).map((c) => [c.id, c]));
+  const activePrescriptions = readCare
+    .prescriptions(profileId)
+    .filter((p) => p.status === 'active');
+  const nextRevisit = readCare
+    .appointments(profileId)
+    .filter((a) => a.kind === 'revisit' && a.doneAt == null && a.visitDate >= today)
+    .sort((a, b) => a.visitDate.localeCompare(b.visitDate))[0];
   const missedAfter = useSettingsStore.getState().settings.missedThresholdHours * HOUR;
 
   const from = addDays(today, -(DAYS - 1));
@@ -140,6 +149,40 @@ export function buildReportHtml(profileId: string, now = Date.now()): string {
   <dl>
     <dt>${e(r.bloodGroup)}</dt><dd>${e(emergency?.bloodGroup ?? r.none)}</dd>
     <dt>${e(r.allergies)}</dt><dd>${e(emergency?.allergies ?? r.none)}</dd>
+  </dl>
+
+  <h2>${e(r.prescriptionsNow)}</h2>
+  ${
+    activePrescriptions.length
+      ? `<ul>${activePrescriptions
+          .map(
+            (p) =>
+              `<li>${e(
+                r.prescriptionLine(
+                  p.title,
+                  doctorById.get(p.doctorId ?? '')?.name ?? null,
+                  clinicById.get(p.clinicId ?? '')?.name ?? null,
+                  formatShortDate(p.issuedOn),
+                ),
+              )}</li>`,
+          )
+          .join('')}</ul>`
+      : `<p>${e(r.none)}</p>`
+  }
+  <dl>
+    <dt>${e(r.nextRevisit)}</dt>
+    <dd>${e(
+      nextRevisit
+        ? [
+            formatLongDate(nextRevisit.visitDate),
+            nextRevisit.visitMinute != null ? formatMinute(nextRevisit.visitMinute, h24) : null,
+            doctorById.get(nextRevisit.doctorId ?? '')?.name,
+            clinicById.get(nextRevisit.clinicId ?? '')?.name,
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : r.noRevisit,
+    )}</dd>
   </dl>
 
   <h2>${e(r.medicinesNow)}</h2>
