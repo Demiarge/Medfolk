@@ -44,3 +44,22 @@ export function planPrescriptionUpdate(
   }
   return ops;
 }
+
+export type PrescriptionGroup<M, P> = { prescription: P | null; meds: M[] };
+
+/**
+ * Medicines under their prescription, in the order the prescriptions are given; medicines with
+ * no prescription (or one that was deleted) come last, under `prescription: null`.
+ */
+export function groupByPrescription<
+  M extends { prescriptionId: string | null },
+  P extends { id: string },
+>(meds: readonly M[], prescriptions: readonly P[]): PrescriptionGroup<M, P>[] {
+  const known = new Set(prescriptions.map((p) => p.id));
+  const groups: PrescriptionGroup<M, P>[] = prescriptions
+    .map((p) => ({ prescription: p, meds: meds.filter((m) => m.prescriptionId === p.id) }))
+    .filter((g) => g.meds.length);
+  const loose = meds.filter((m) => !m.prescriptionId || !known.has(m.prescriptionId));
+  if (loose.length) groups.push({ prescription: null, meds: loose });
+  return groups;
+}

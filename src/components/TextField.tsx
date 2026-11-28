@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { StyleSheet, View, type KeyboardTypeOptions } from 'react-native';
 import { TextInput } from 'react-native-paper';
 
@@ -23,6 +24,11 @@ type TextFieldProps = {
   secureTextEntry?: boolean;
   maxLength?: number;
   onSubmitEditing?: () => void;
+  /**
+   * Focus (and open the keyboard) after this many ms. autoFocus does nothing in a Modal
+   * that is still animating in, e.g. the lock screen.
+   */
+  focusAfterMs?: number;
 };
 
 export function TextField({
@@ -41,11 +47,20 @@ export function TextField({
   secureTextEntry,
   maxLength,
   onSubmitEditing,
+  focusAfterMs,
 }: TextFieldProps) {
   const theme = useAppTheme();
+  const input = useRef<{ focus(): void } | null>(null);
+  useEffect(() => {
+    if (focusAfterMs == null) return;
+    const timer = setTimeout(() => input.current?.focus(), focusAfterMs);
+    return () => clearTimeout(timer);
+  }, [focusAfterMs]);
   return (
     <View style={{ gap: theme.spacing.xs }}>
       <TextInput
+        // Paper's ref type is a union of two instance types; only focus() is used.
+        ref={input as never}
         mode="outlined"
         label={label}
         value={value}

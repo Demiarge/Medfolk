@@ -131,13 +131,13 @@ describe('schema rules', () => {
     const db = migratedDatabase(sqlite!);
     db.prepare(
       `INSERT INTO profiles (id, created_at, updated_at, deleted_at, updated_by, local_seq, name, color, sort_order)
-       VALUES ('p1', 1, '001763712000000-00000', NULL, 'dev-a', 1, 'Abbu', 'sky', 0)`,
+       VALUES ('p1', 1, '001763712000000-00000', NULL, 'dev-a', 1, 'Father', 'sky', 0)`,
     ).run();
     db.prepare(
       `UPDATE profiles SET deleted_at = 2, updated_at = '001763712000001-00000', local_seq = 2 WHERE id = 'p1'`,
     ).run();
     const row = db.prepare('SELECT name, deleted_at FROM profiles WHERE id = ?').get('p1');
-    expect(row).toEqual({ name: 'Abbu', deleted_at: 2 });
+    expect(row).toEqual({ name: 'Father', deleted_at: 2 });
     db.close();
   });
 
@@ -146,7 +146,7 @@ describe('schema rules', () => {
     const sync = (id: string, seq: number) =>
       `'${id}', 1000, '001763712000000-0000${seq}', NULL, 'dev-a', ${seq}`;
     db.exec(`
-      INSERT INTO profiles VALUES (${sync('p1', 1)}, 'Abbu', 'sky', 0);
+      INSERT INTO profiles VALUES (${sync('p1', 1)}, 'Father', 'sky', 0);
       INSERT INTO profiles (id, created_at, updated_at, deleted_at, updated_by, local_seq, name, color, sort_order)
         VALUES ('p2', 1000, '001763712000000-00002', 5, 'dev-a', 2, 'Gone', 'pink', 1);
       INSERT INTO medicines (id, created_at, updated_at, deleted_at, updated_by, local_seq, profile_id, name, type,
@@ -159,7 +159,7 @@ describe('schema rules', () => {
         VALUES (${sync('d2', 6)}, 'p1', 'Dr Noor', NULL);
       INSERT INTO appointments (id, created_at, updated_at, deleted_at, updated_by, local_seq, profile_id, starts_at)
         VALUES (${sync('a1', 7)}, 'p1', 1795406400000);
-      INSERT INTO peers (device_id, name, paired_at) VALUES ('peer-b', 'Ammu phone', 42);
+      INSERT INTO peers (device_id, name, paired_at) VALUES ('peer-b', 'Mother phone', 42);
     `);
     runMigration(db, journalEntries()[1]!.tag);
 
@@ -195,7 +195,7 @@ describe('schema rules', () => {
         peer_id: 'peer-b',
         state: 'active',
         direction: 'out',
-        profile_name: 'Abbu',
+        profile_name: 'Father',
         notify: null,
         shared_at: 42,
         backfill_done: 1,

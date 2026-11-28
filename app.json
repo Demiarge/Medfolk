@@ -2,7 +2,7 @@
   "expo": {
     "name": "Medfolk",
     "slug": "medfolk",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "medfolk",
@@ -10,7 +10,8 @@
     "platforms": ["android"],
     "backgroundColor": "#FFFFFF",
     "android": {
-      "package": "com.medfolk.app",
+      "package": "com.demiarge.medfolk",
+      "versionCode": 2,
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -32,6 +33,7 @@
     },
     "plugins": [
       "expo-router",
+      "./plugins/with-release-signing",
       [
         "expo-splash-screen",
         {

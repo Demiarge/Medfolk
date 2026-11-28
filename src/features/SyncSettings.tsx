@@ -6,16 +6,53 @@ import { AppButton } from '@/components/AppButton';
 import { AppIcon } from '@/components/AppIcon';
 import { AppText } from '@/components/AppText';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { GroupTitle, ListRow } from '@/components/ListRow';
+import { ListRow } from '@/components/ListRow';
+import { SwitchRow } from '@/components/Fields';
 import { Sheet } from '@/components/Sheet';
 import { todayLocal } from '@/domain/dates';
+import { useProfiles } from '@/db/queries';
 import { usePeers, type Peer } from '@/db/repos/peers';
 import { formatRelativeDate, useFormatters } from '@/format';
 import { useSyncStore } from '@/state/sync-store';
 import { showSnackbar } from '@/state/ui-store';
 import { strings } from '@/strings';
 import { syncWith, unpair } from '@/sync/wifi';
+
+import { setProfileShared, useShareRows } from './Sharing';
 import { icons, useAppTheme } from '@/theme';
+
+/** One switch per profile: is it shared with this phone? */
+function PeerShares({ peerId }: { peerId: string }) {
+  const profiles = useProfiles();
+  const rows = useShareRows().filter((r) => r.peerId === peerId);
+  return (
+    <View>
+      <AppText variant="label-md" tone="variant">
+        {strings.sync.sharedProfiles}
+      </AppText>
+      {profiles.map((p) => {
+        const row = rows.find((r) => r.profileId === p.id);
+        const stopping = row?.notify === 'unshare' || row?.notify === 'decline';
+        const on = !stopping && (row?.state === 'active' || row?.state === 'offer_out');
+        return (
+          <SwitchRow
+            key={p.id}
+            title={p.name}
+            subtitle={
+              row?.state === 'offer_out' && !stopping
+                ? strings.share.waitingShort
+                : on
+                  ? strings.share.on
+                  : strings.share.off
+            }
+            value={on}
+            onValueChange={(next) => setProfileShared(p.id, p.name, peerId, next)}
+          />
+        );
+      })}
+    </View>
+  );
+}
 
 export function SyncSettings() {
   const router = useRouter();
@@ -43,7 +80,6 @@ export function SyncSettings() {
 
   return (
     <>
-      <GroupTitle>{strings.sync.group}</GroupTitle>
       {peers.map((p) => (
         <ListRow
           key={p.deviceId}
@@ -91,6 +127,7 @@ export function SyncSettings() {
             <AppText variant="body-lg" tone="variant">
               {status(open)}
             </AppText>
+            <PeerShares peerId={open.deviceId} />
             <AppButton
               icon={icons.sync}
               label={strings.sync.syncNow}

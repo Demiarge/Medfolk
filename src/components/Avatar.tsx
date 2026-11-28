@@ -1,25 +1,34 @@
+import { Image } from 'expo-image';
 import { StyleSheet, View } from 'react-native';
 
-import type { ProfileColor } from '@/domain/constants';
-import { initial } from '@/domain/text';
+import type { Avatar as AvatarValue } from '@/domain/avatars';
+import { photoUri } from '@/features/photos';
 import { useAppTheme, type TypeScaleToken } from '@/theme';
 
 import { AppText } from './AppText';
 
-export type AvatarSize = 'card' | 'appBar' | 'list' | 'profile';
+export type AvatarSize = 'dot' | 'card' | 'appBar' | 'list' | 'profile';
 
-const LETTER: Record<AvatarSize, TypeScaleToken> = {
-  card: 'label-sm',
-  appBar: 'label-sm',
-  list: 'label-md',
-  profile: 'headline-lg',
+const EMOJI: Record<AvatarSize, TypeScaleToken> = {
+  dot: 'body-sm',
+  card: 'body-sm',
+  appBar: 'body-lg',
+  list: 'headline-lg',
+  profile: 'headline-display',
 };
 
-type AvatarProps = { name: string; color: ProfileColor; size?: AvatarSize };
+/** `uri` previews a picked photo that isn't saved yet. */
+type AvatarProps = {
+  name: string;
+  avatar: AvatarValue | { kind: 'uri'; uri: string };
+  size?: AvatarSize;
+};
 
-export function Avatar({ name, color, size = 'list' }: AvatarProps) {
+/** A profile's emoji on a theme-gray circle, or its photo. */
+export function Avatar({ avatar, size = 'list' }: AvatarProps) {
   const theme = useAppTheme();
   const px = {
+    dot: theme.sizes.avatarDot,
     card: theme.sizes.avatarCard,
     appBar: theme.sizes.avatarAppBar,
     list: theme.sizes.avatarList,
@@ -35,15 +44,24 @@ export function Avatar({ name, color, size = 'list' }: AvatarProps) {
           width: px,
           height: px,
           borderRadius: theme.radius.full,
-          backgroundColor: theme.colors.profile[color],
+          backgroundColor: theme.colors.surfacePressed,
         },
       ]}>
-      <AppText
-        variant={LETTER[size]}
-        maxFontSizeMultiplier={1.2}
-        style={{ color: theme.colors.onProfile }}>
-        {initial(name)}
-      </AppText>
+      {avatar.kind !== 'emoji' ? (
+        <Image
+          source={{ uri: avatar.kind === 'uri' ? avatar.uri : photoUri(avatar.fileName) }}
+          contentFit="cover"
+          style={StyleSheet.absoluteFill}
+        />
+      ) : (
+        // Emoji keep their own size; scaling them with the system font would overflow the circle.
+        <AppText
+          variant={EMOJI[size]}
+          maxFontSizeMultiplier={1}
+          style={size === 'dot' ? { lineHeight: px } : undefined}>
+          {avatar.emoji}
+        </AppText>
+      )}
     </View>
   );
 }

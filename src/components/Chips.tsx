@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
+import type { Avatar as AvatarValue } from '@/domain/avatars';
 import { icons, useAppTheme, type IconName } from '@/theme';
 
 import { AppIcon } from './AppIcon';
+import { Avatar } from './Avatar';
 import { AppText } from './AppText';
 
 type FilterChipProps = {
@@ -11,11 +13,11 @@ type FilterChipProps = {
   selected: boolean;
   onPress: () => void;
   icon?: IconName;
-  /** Leading dot, e.g. a profile color. */
-  dotColor?: string;
+  /** A profile's picture in front of the label. */
+  avatar?: AvatarValue;
 };
 
-export function FilterChip({ label, selected, onPress, icon, dotColor }: FilterChipProps) {
+export function FilterChip({ label, selected, onPress, icon, avatar }: FilterChipProps) {
   const theme = useAppTheme();
   const fg = selected ? theme.colors.onPrimary : theme.colors.onSurface;
   return (
@@ -37,16 +39,7 @@ export function FilterChip({ label, selected, onPress, icon, dotColor }: FilterC
         },
       ]}>
       {selected ? <AppIcon name={icons.check} size={theme.sizes.iconInChip} color={fg} /> : null}
-      {dotColor ? (
-        <View
-          style={{
-            width: theme.sizes.filterChipDot,
-            height: theme.sizes.filterChipDot,
-            borderRadius: theme.radius.full,
-            backgroundColor: dotColor,
-          }}
-        />
-      ) : null}
+      {avatar ? <Avatar name={label} avatar={avatar} size="card" /> : null}
       {icon && !selected ? <AppIcon name={icon} size={theme.sizes.iconInChip} color={fg} /> : null}
       <AppText variant="label-md" style={{ color: fg }}>
         {label}

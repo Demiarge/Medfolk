@@ -2,15 +2,17 @@ import { useRouter } from 'expo-router';
 import { useState } from 'react';
 
 import { AppButton } from '@/components/AppButton';
-import { ColorSwatches } from '@/components/ColorSwatches';
+import { Avatar } from '@/components/Avatar';
 import { FormSection, TimeField } from '@/components/Fields';
 import { Screen } from '@/components/Screen';
 import { TextField } from '@/components/TextField';
 import { DAY_SLOTS, type DaySlot } from '@/domain/constants';
-import { nextProfileColor } from '@/domain/text';
+import { nextEmoji } from '@/domain/avatars';
 import { useProfiles } from '@/db/queries';
 import { listPeers } from '@/db/repos/peers';
 import { createProfile } from '@/db/repos/profiles';
+import { AvatarPicker } from '@/features/AvatarPicker';
+import { savePhoto, type PickedPhoto } from '@/features/photos';
 import { showSnackbar } from '@/state/ui-store';
 import { useSettingsStore } from '@/state/settings-store';
 import { strings } from '@/strings';
@@ -21,16 +23,28 @@ export default function NewProfileScreen() {
   const profiles = useProfiles();
   const defaults = useSettingsStore((s) => s.settings.defaultSlotMinutes);
   const [name, setName] = useState('');
-  const [color, setColor] = useState(() => nextProfileColor(profiles.map((p) => p.color)));
+  const [emoji, setEmoji] = useState(() =>
+    nextEmoji(profiles.flatMap((p) => (p.avatar.kind === 'emoji' ? [p.avatar.emoji] : []))),
+  );
+  const [photo, setPhoto] = useState<PickedPhoto | null>(null);
+  const [saving, setSaving] = useState(false);
   const [times, setTimes] = useState<Record<DaySlot, number>>(defaults);
   const [error, setError] = useState<string | null>(null);
 
-  const save = () => {
+  const save = async () => {
     if (!name.trim()) {
       setError(strings.profiles.nameRequired);
       return;
     }
-    const id = createProfile({ name, color, slotMinutes: times });
+    if (saving) return;
+    setSaving(true);
+    const id = createProfile({ name, emoji, slotMinutes: times });
+    // A synced photo row: other phones start with this picture when the profile is shared.
+    if (photo) {
+      await savePhoto({ picked: photo, ownerType: 'avatar', ownerId: id, profileId: id }).catch(
+        () => showSnackbar(strings.photos.failed),
+      );
+    }
     router.back();
     if (listPeers().length > 0) {
       showSnackbar(strings.share.newProfile, {
@@ -46,7 +60,13 @@ export default function NewProfileScreen() {
       back
       padBottomInset
       footer={
-        <AppButton label={strings.common.save} icon={icons.check} onPress={save} fullWidth />
+        <AppButton
+          label={strings.common.save}
+          icon={icons.check}
+          onPress={() => void save()}
+          disabled={saving}
+          fullWidth
+        />
       }>
       <FormSection title={strings.profiles.name}>
         <TextField
@@ -58,8 +78,20 @@ export default function NewProfileScreen() {
           autoFocus
         />
       </FormSection>
-      <FormSection title={strings.profiles.color}>
-        <ColorSwatches value={color} onChange={setColor} />
+      <FormSection title={strings.profiles.picture}>
+        <Avatar
+          name={name}
+          avatar={photo ? { kind: 'uri', uri: photo.uri } : { kind: 'emoji', emoji }}
+          size="profile"
+        />
+        <AvatarPicker
+          selected={photo ? null : emoji}
+          onEmoji={(e) => {
+            setEmoji(e);
+            setPhoto(null);
+          }}
+          onPhoto={setPhoto}
+        />
       </FormSection>
       <FormSection title={strings.profiles.doseTimes}>
         {DAY_SLOTS.map((slot) => (

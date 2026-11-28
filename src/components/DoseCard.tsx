@@ -8,7 +8,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import type { MedicineType, ProfileColor } from '@/domain/constants';
+import type { Avatar as AvatarValue } from '@/domain/avatars';
+import type { MedicineType } from '@/domain/constants';
 import type { DoseState } from '@/domain/schedule';
 import { strings } from '@/strings';
 import { icons, medicineTypeIcons, useAppTheme } from '@/theme';
@@ -32,7 +33,7 @@ export type DoseCardModel = {
   takenText?: string;
   lastTakenText?: string;
   photoUri?: string;
-  profile?: { name: string; color: ProfileColor };
+  profile?: { name: string; avatar: AvatarValue };
   a11yLabel: string;
 };
 
@@ -96,7 +97,7 @@ export function DoseCard({ model, animateCheck, onOpen, onTaken, onSkip, onUndo 
         android_ripple={{ color: theme.colors.ripple }}>
         {model.profile ? (
           <View style={[styles.row, { gap: theme.spacing.sm, marginBottom: theme.spacing.sm }]}>
-            <Avatar name={model.profile.name} color={model.profile.color} size="card" />
+            <Avatar name={model.profile.name} avatar={model.profile.avatar} size="card" />
             <AppText variant="label-sm" tone="variant">
               {model.profile.name}
             </AppText>

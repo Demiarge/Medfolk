@@ -10,6 +10,7 @@ import {
   syncState,
   type SyncedTableName,
 } from '@/db/schema';
+import { dedupeReceivedProfile } from '@/db/repos/profiles';
 import { currentDeviceId, notifyDataWritten, write } from '@/db/write';
 import { photoFile, photosDirectory } from '@/features/photos';
 
@@ -128,6 +129,8 @@ export function createSqliteStore(): SyncStore {
         console.warn(`sync: ignored ${ignored} rows of profiles not shared with ${peerId}`);
       }
       if (!allowed.length) return { applied: 0, ignored };
+      const deletedFiles: string[] = [];
+      const newProfiles: string[] = [];
       const applied = write((w) => {
         let count = 0;
         for (const { t, r } of allowed) {
@@ -155,12 +158,22 @@ export function createSqliteStore(): SyncStore {
             .values(values as never)
             .onConflictDoUpdate({ target: table.id, set: update as never })
             .run();
+          if (t === 'profiles' && local == null && r.deletedAt == null) newProfiles.push(r.id);
+          if (t === 'photos' && r.deletedAt != null && typeof r.fileName === 'string') {
+            deletedFiles.push(r.fileName);
+          }
           count++;
         }
         const max = maxUpdatedAt(allowed);
         if (max) w.observe(max);
         return count;
       });
+      for (const id of newProfiles) dedupeReceivedProfile(id);
+      // A file deleted on the other phone goes here too.
+      for (const name of deletedFiles) {
+        const file = photoFile(name);
+        if (file.exists) file.delete();
+      }
       return { applied, ignored };
     },
 

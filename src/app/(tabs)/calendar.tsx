@@ -7,11 +7,10 @@ import { Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { AppIcon } from '@/components/AppIcon';
 import { AppText } from '@/components/AppText';
 import { Avatar } from '@/components/Avatar';
-import { ChipRow, FilterChip } from '@/components/Chips';
 import { EmptyState } from '@/components/EmptyState';
 import { IconButton } from '@/components/IconButton';
 import { ListRow } from '@/components/ListRow';
-import { setProfileFilter, useProfileFilter } from '@/components/ProfileSwitcher';
+import { ProfileChips, useProfileFilter } from '@/components/ProfileSwitcher';
 import { Screen } from '@/components/Screen';
 import { StatusChip, type ChipKind } from '@/components/StatusChip';
 import {
@@ -29,6 +28,7 @@ import {
   type DayStatus,
   type YearMonth,
 } from '@/domain/calendar';
+import type { Avatar as AvatarValue } from '@/domain/avatars';
 import { addDays, atLocal, localDateToDate, todayLocal, type LocalDate } from '@/domain/dates';
 import { dosesForDate, doseState, type DoseState, type ScheduledDose } from '@/domain/schedule';
 import {
@@ -51,7 +51,7 @@ import { icons, useAppTheme, type AppTheme, type IconName } from '@/theme';
 
 const HOUR = 60 * 60 * 1000;
 
-type Dot = { key: string; color: string; hollow?: boolean };
+type Dot = { key: string; color: string; hollow?: boolean; avatar?: AvatarValue };
 
 const STATE_CHIP: Record<DoseState, { kind: ChipKind; icon?: IconName }> = {
   taken: { kind: 'taken' },
@@ -165,7 +165,7 @@ export default function CalendarScreen() {
       const ids = [...new Set(day.doses.map((d) => d.profileId))];
       for (const id of ids) {
         const p = profileById.get(id);
-        if (p) list.push({ key: id, color: theme.colors.profile[p.color] });
+        if (p) list.push({ key: id, color: theme.colors.onSurface, avatar: p.avatar });
       }
     }
     if (day.events.length) list.push({ key: 'events', color: theme.colors.info });
@@ -237,24 +237,7 @@ export default function CalendarScreen() {
 
   return (
     <Screen title={strings.calendar.title} showSettings>
-      {profiles.length > 1 ? (
-        <ChipRow>
-          <FilterChip
-            label={strings.profiles.all}
-            selected={!profile}
-            onPress={() => setProfileFilter('all')}
-          />
-          {profiles.map((p) => (
-            <FilterChip
-              key={p.id}
-              label={p.name}
-              dotColor={theme.colors.profile[p.color]}
-              selected={profile?.id === p.id}
-              onPress={() => setProfileFilter(p.id)}
-            />
-          ))}
-        </ChipRow>
-      ) : null}
+      <ProfileChips />
 
       <View style={[styles.row, { marginTop: theme.spacing.md }]}>
         <IconButton
@@ -340,19 +323,23 @@ export default function CalendarScreen() {
                   </AppText>
                 </View>
                 <View style={[styles.row, { gap: theme.spacing.xs, alignItems: 'center' }]}>
-                  {dots.map((d) => (
-                    <View
-                      key={d.key}
-                      style={{
-                        width: theme.sizes.calendarDot,
-                        height: theme.sizes.calendarDot,
-                        borderRadius: theme.radius.full,
-                        backgroundColor: d.hollow ? undefined : d.color,
-                        borderWidth: d.hollow ? theme.sizes.stroke : 0,
-                        borderColor: d.color,
-                      }}
-                    />
-                  ))}
+                  {dots.map((d) =>
+                    d.avatar ? (
+                      <Avatar key={d.key} name="" avatar={d.avatar} size="dot" />
+                    ) : (
+                      <View
+                        key={d.key}
+                        style={{
+                          width: theme.sizes.calendarDot,
+                          height: theme.sizes.calendarDot,
+                          borderRadius: theme.radius.full,
+                          backgroundColor: d.hollow ? undefined : d.color,
+                          borderWidth: d.hollow ? theme.sizes.stroke : 0,
+                          borderColor: d.color,
+                        }}
+                      />
+                    ),
+                  )}
                   {more ? (
                     <AppText variant="body-sm" tone="variant" maxFontSizeMultiplier={1}>
                       {`+${more}`}
@@ -403,7 +390,7 @@ export default function CalendarScreen() {
                     },
                   ]}>
                   {!profile && owner ? (
-                    <Avatar name={owner.name} color={owner.color} size="card" />
+                    <Avatar name={owner.name} avatar={owner.avatar} size="card" />
                   ) : null}
                   <View style={styles.grow}>
                     <AppText variant="label-lg">{medicineTitle(med)}</AppText>

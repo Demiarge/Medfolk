@@ -39,8 +39,10 @@ export const profiles = sqliteTable(
   {
     ...syncColumns(),
     name: text('name').notNull(),
-    color: text('color', { enum: PROFILE_COLORS }).notNull(),
+    color: text('color', { enum: PROFILE_COLORS }).notNull(), // unused since pictures replaced colors
     sortOrder: integer('sort_order').notNull().default(0),
+    // The picture other phones start with; after that each phone picks its own (local_*).
+    emoji: text('emoji'),
   },
   (t) => [index('profiles_local_seq').on(t.localSeq)],
 );
@@ -84,6 +86,8 @@ export const medicines = sqliteTable(
     stockQty: real('stock_qty'), // null = not tracked
     stockCountedAt: integer('stock_counted_at'),
     prescriptionId: text('prescription_id'),
+    /** "N times a day": the times are its custom slots; this only brings the form back. */
+    timesPerDay: integer('times_per_day'),
   },
   (t) => [index('medicines_local_seq').on(t.localSeq), index('medicines_profile').on(t.profileId)],
 );
@@ -325,6 +329,11 @@ export const profileDevicePrefs = sqliteTable('profile_device_prefs', {
   missedDoseAlerts: integer('missed_dose_alerts', { mode: 'boolean' }).notNull().default(false),
   calendarExport: integer('calendar_export', { mode: 'boolean' }).notNull().default(false),
   calendarAlerts: integer('calendar_alerts', { mode: 'boolean' }).notNull().default(true),
+  /** This phone's own name for the profile; never synced. Null = the shared name. */
+  localName: text('local_name'),
+  /** This phone's own picture: an emoji, or a file in the photos folder. Never synced. */
+  localEmoji: text('local_emoji'),
+  localPhoto: text('local_photo'),
 });
 
 // Shared secrets are in expo-secure-store, not here.

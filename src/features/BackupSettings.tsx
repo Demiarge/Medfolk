@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
 import { ConfirmDialog } from '@/components/ConfirmDialog';
-import { GroupTitle, ListRow } from '@/components/ListRow';
+import { ListRow } from '@/components/ListRow';
 import { todayLocal } from '@/domain/dates';
 import { formatLongDate } from '@/format';
 import { showSnackbar } from '@/state/ui-store';
@@ -59,7 +59,6 @@ export function BackupSettings() {
 
   return (
     <>
-      <GroupTitle>{strings.backup.group}</GroupTitle>
       <ListRow
         icon={icons.export}
         title={busy === 'export' ? strings.backup.exporting : strings.backup.export}

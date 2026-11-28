@@ -43,6 +43,12 @@ declare class MedfolkNetModule extends NativeModule<Events> {
   widgetCount(): number;
   zipDirectory(sourceDir: string, destFile: string): Promise<void>;
   unzip(sourceFile: string, destDir: string): Promise<void>;
+  /** Renders each page of a PDF to a JPEG in destDir. */
+  renderPdf(
+    sourceFile: string,
+    destDir: string,
+    width: number,
+  ): Promise<{ uri: string; width: number; height: number }[]>;
 }
 
 export default requireNativeModule<MedfolkNetModule>('MedfolkNet');

@@ -57,7 +57,7 @@ export type ReminderStyle = (typeof REMINDER_STYLES)[number];
 export const PACK_UNITS = ['piece', 'ml', 'g', 'bottle', 'tube'] as const;
 export type PackUnit = (typeof PACK_UNITS)[number];
 
-export const PHOTO_OWNER_TYPES = ['medicine', 'prescription'] as const;
+export const PHOTO_OWNER_TYPES = ['medicine', 'prescription', 'avatar'] as const;
 export type PhotoOwnerType = (typeof PHOTO_OWNER_TYPES)[number];
 
 export const FILE_MIME_TYPES = ['image/jpeg', 'application/pdf'] as const;

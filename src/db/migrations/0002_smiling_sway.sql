@@ -1,0 +1,1 @@
+ALTER TABLE `profile_device_prefs` ADD `local_name` text;

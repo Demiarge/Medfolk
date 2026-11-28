@@ -2,7 +2,14 @@ import { create } from 'zustand';
 
 export type HostingState = { qr: string | null; code: string; note: 'codeChanged' | null };
 
-export type PairConfirm = { peerName: string; resolve: (allowed: boolean) => void };
+export type SharedProfileItem = { id: string; name: string };
+
+export type PairConfirm = {
+  peerName: string;
+  theirShares: SharedProfileItem[];
+  myShares: SharedProfileItem[];
+  resolve: (allowed: boolean) => void;
+};
 
 type SyncState = {
   /** Paired phones seen on this Wi-Fi right now. */
@@ -13,6 +20,8 @@ type SyncState = {
   confirm: PairConfirm | null;
   /** Set when pairing finishes on this phone (either side). */
   lastPaired: { peerId: string; name: string; at: number } | null;
+  /** Profiles this phone offers in the pairing it is about to do. */
+  pairShare: SharedProfileItem[];
 };
 
 export const useSyncStore = create<SyncState>(() => ({
@@ -21,6 +30,7 @@ export const useSyncStore = create<SyncState>(() => ({
   hosting: null,
   confirm: null,
   lastPaired: null,
+  pairShare: [],
 }));
 
 export function setNearby(peerId: string, on: boolean) {

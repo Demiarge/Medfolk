@@ -121,7 +121,7 @@ export default function TodayScreen() {
       timeText,
       takenText: log?.takenAt ? strings.status.takenAt(f.clock(log.takenAt)) : undefined,
       photoUri: photo ? photoUri(photo.fileName) : undefined,
-      profile: owner ? { name: owner.name, color: owner.color } : undefined,
+      profile: owner ? { name: owner.name, avatar: owner.avatar } : undefined,
       a11yLabel: strings.a11y.doseCard([
         owner?.name ?? '',
         spoken(title),
@@ -305,7 +305,7 @@ export default function TodayScreen() {
                     type: med.type,
                     lastTakenText: lastText,
                     photoUri: photo ? photoUri(photo.fileName) : undefined,
-                    profile: owner ? { name: owner.name, color: owner.color } : undefined,
+                    profile: owner ? { name: owner.name, avatar: owner.avatar } : undefined,
                     a11yLabel: strings.a11y.doseCard([
                       owner?.name ?? '',
                       spoken(title),

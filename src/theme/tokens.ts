@@ -76,6 +76,9 @@ export { PROFILE_COLORS, type ProfileColor } from '../domain/constants';
 // Photo viewer is black in both themes.
 export const PHOTO_VIEWER_BACKGROUND = '#000000';
 export const PHOTO_VIEWER_FOREGROUND = darkColors.onSurface;
+// A4 in points (72 per inch). expo-print's own default is US Letter.
+export const A4_POINTS = { width: 595, height: 842 } as const;
+export const PAPER = '#FFFFFF';
 // Never invert the QR code; a lot of scanners can't read it.
 export const QR_TILE = { background: '#FFFFFF', foreground: '#000000' } as const;
 
@@ -163,6 +166,7 @@ export const sizes = {
   filterChip: 40,
   filterChipDot: 12,
   choiceTile: 56,
+  avatarDot: 16,
   avatarCard: 24,
   avatarAppBar: 32,
   avatarList: 40,

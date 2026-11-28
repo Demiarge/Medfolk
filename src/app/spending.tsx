@@ -5,9 +5,10 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { AppIcon } from '@/components/AppIcon';
 import { AppText } from '@/components/AppText';
+import { Avatar } from '@/components/Avatar';
 import { EmptyState } from '@/components/EmptyState';
 import { IconButton } from '@/components/IconButton';
-import { useProfileFilter } from '@/components/ProfileSwitcher';
+import { ProfileChips, useProfileFilter } from '@/components/ProfileSwitcher';
 import { Screen } from '@/components/Screen';
 import { firstOfMonth, monthOf, shiftMonth, type YearMonth } from '@/domain/calendar';
 import { localDateToDate, todayLocal } from '@/domain/dates';
@@ -46,9 +47,10 @@ export default function SpendingScreen() {
 
   if (!prices.length) {
     return (
-      <Screen title={strings.spending.title} showProfile showSettings>
+      <Screen title={strings.spending.title} back padBottomInset>
+        <ProfileChips />
         <EmptyState
-          icon={icons.tabSpendingInactive}
+          icon={icons.spending}
           title={strings.spending.emptyTitle}
           hint={strings.spending.emptyHint}
         />
@@ -57,8 +59,9 @@ export default function SpendingScreen() {
   }
 
   return (
-    <Screen title={strings.spending.title} showProfile showSettings>
-      <View style={styles.row}>
+    <Screen title={strings.spending.title} back padBottomInset>
+      <ProfileChips />
+      <View style={[styles.row, { marginTop: theme.spacing.md }]}>
         <IconButton
           icon={icons.chevronLeft}
           accessibilityLabel={strings.spending.prevMonth}
@@ -118,9 +121,12 @@ export default function SpendingScreen() {
                 accessibilityLabel={`${owner?.name ?? ''}, ${f.money(p.totalMinor)}`}
                 style={{ gap: theme.spacing.xs }}>
                 <View style={[styles.row, styles.between]}>
-                  <AppText variant="body-lg" style={styles.shrink}>
-                    {owner?.name ?? ''}
-                  </AppText>
+                  <View style={[styles.row, styles.shrink, { gap: theme.spacing.sm }]}>
+                    {owner ? <Avatar name={owner.name} avatar={owner.avatar} size="card" /> : null}
+                    <AppText variant="body-lg" style={styles.shrink}>
+                      {owner?.name ?? ''}
+                    </AppText>
+                  </View>
                   <AppText variant="label-lg">{f.money(p.totalMinor)}</AppText>
                 </View>
                 <View
@@ -135,9 +141,7 @@ export default function SpendingScreen() {
                       width: pct,
                       height: '100%',
                       borderRadius: theme.radius.full,
-                      backgroundColor: owner
-                        ? theme.colors.profile[owner.color]
-                        : theme.colors.onSurface,
+                      backgroundColor: theme.colors.onSurface,
                     }}
                   />
                 </View>

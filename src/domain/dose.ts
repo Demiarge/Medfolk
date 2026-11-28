@@ -67,3 +67,22 @@ export function parseAmount(input: string): number | null {
   if (!/^\d+(\.\d+)?$/.test(text)) return null;
   return roundQty(Number(text));
 }
+
+export const MIN_TIMES_PER_DAY = 2;
+export const MAX_TIMES_PER_DAY = 12;
+const ROUND_MINUTES = 5;
+
+/**
+ * "N times a day" from a first time: evenly spaced over 24 hours, rounded to 5 minutes,
+ * listed from the first dose on (10:00, 16:00, 22:00, 04:00).
+ */
+export function evenlySpacedTimes(timesPerDay: number, firstMinute: number): number[] {
+  const n = Math.min(MAX_TIMES_PER_DAY, Math.max(MIN_TIMES_PER_DAY, Math.round(timesPerDay)));
+  const out: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const raw = firstMinute + (i * 24 * 60) / n;
+    const rounded = Math.round(raw / ROUND_MINUTES) * ROUND_MINUTES;
+    out.push(((rounded % 1440) + 1440) % 1440);
+  }
+  return out;
+}

@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gt, isNotNull, isNull, sql } from 'drizzle-orm';
 
+import { resolveAvatar, type Avatar } from '@/domain/avatars';
 import type { DaySlot } from '@/domain/constants';
 import type { SlotTimes } from '@/domain/schedule';
 
@@ -18,7 +19,8 @@ import {
   profileSlotTimes,
 } from './schema';
 
-export type Profile = typeof profiles.$inferSelect;
+/** `name` and `avatar` are what this phone shows (its own choice, else the shared one). */
+export type Profile = typeof profiles.$inferSelect & { avatar: Avatar };
 export type Medicine = typeof medicines.$inferSelect;
 export type MedicineSlot = typeof medicineSlots.$inferSelect;
 export type DoseLog = typeof doseLogs.$inferSelect;
@@ -31,13 +33,43 @@ export type Appointment = typeof appointments.$inferSelect;
 // Plain reads, shared by the hooks and by non-React code (reminders, background task).
 
 export const read = {
-  profiles: (): Profile[] =>
-    db
+  /** Live profiles; `name` is this phone's name for each (see `localName`). */
+  profiles: (): Profile[] => {
+    const local = new Map(
+      db
+        .select()
+        .from(profileDevicePrefs)
+        .all()
+        .map((p) => [p.profileId, p]),
+    );
+    const sharedPhotos = new Map(
+      db
+        .select({ ownerId: photos.ownerId, fileName: photos.fileName })
+        .from(photos)
+        .where(and(eq(photos.ownerType, 'avatar'), isNull(photos.deletedAt)))
+        .all()
+        .map((p) => [p.ownerId, p.fileName]),
+    );
+    return db
       .select()
       .from(profiles)
       .where(isNull(profiles.deletedAt))
       .orderBy(asc(profiles.sortOrder), asc(profiles.createdAt))
-      .all(),
+      .all()
+      .map((p) => {
+        const mine = local.get(p.id);
+        return {
+          ...p,
+          name: mine?.localName || p.name,
+          avatar: resolveAvatar({
+            localPhoto: mine?.localPhoto,
+            localEmoji: mine?.localEmoji,
+            sharedPhoto: sharedPhotos.get(p.id),
+            emoji: p.emoji,
+          }),
+        };
+      });
+  },
 
   slotTimes: (): SlotTimes => {
     const rows = db.select().from(profileSlotTimes).where(isNull(profileSlotTimes.deletedAt)).all();
@@ -107,7 +139,7 @@ export const read = {
 };
 
 export function useProfiles(): Profile[] {
-  return useDbQuery([profiles], read.profiles);
+  return useDbQuery([profiles, profileDevicePrefs, photos], read.profiles);
 }
 
 export function useSlotTimes(): SlotTimes {

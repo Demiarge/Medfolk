@@ -4,6 +4,7 @@ import {
   isPairingLine,
   parseQr,
   PairError,
+  type SharedProfile,
   proofFor,
   runPairing,
   type PairCrypto,
@@ -41,8 +42,10 @@ function pairUp(opts: {
   hostKeys?: { qr?: string; code?: string };
   method?: 'qr' | 'code';
   guestKey?: string;
-  hostConfirm?: () => Promise<boolean>;
-  guestConfirm?: () => Promise<boolean>;
+  hostConfirm?: (peer: string, theirs: SharedProfile[], mine: SharedProfile[]) => Promise<boolean>;
+  guestConfirm?: (peer: string, theirs: SharedProfile[], mine: SharedProfile[]) => Promise<boolean>;
+  hostShare?: SharedProfile[];
+  guestShare?: SharedProfile[];
 }) {
   const [h, g] = wire();
   const hostCrypto = fakeCrypto();
@@ -50,10 +53,11 @@ function pairUp(opts: {
   const host = runPairing({
     role: 'host',
     conn: h,
-    me: { id: 'host-id', name: 'Ammu phone' },
+    me: { id: 'host-id', name: 'Mother phone' },
     nonce: 'n-host',
     crypto: hostCrypto,
     keys: opts.hostKeys ?? { qr: TOKEN, code: codeKey('123456') },
+    share: opts.hostShare ?? [{ id: 'p1', name: 'Father' }],
     confirm: opts.hostConfirm ?? yes,
   });
   const guest = runPairing({
@@ -64,6 +68,7 @@ function pairUp(opts: {
     crypto: guestCrypto,
     method: opts.method ?? 'qr',
     key: opts.guestKey ?? TOKEN,
+    share: opts.guestShare ?? [],
     confirm: opts.guestConfirm ?? yes,
   });
   return { host, guest, hostCrypto, guestCrypto };
@@ -125,6 +130,7 @@ describe('pairing', () => {
       nonce: 'n1',
       crypto: fakeCrypto(),
       keys: { qr: TOKEN },
+      share: [],
       confirm: yes,
     });
     const base = { id: 'evil', name: 'Evil', nonce: 'x', pub: 'p' };
@@ -150,5 +156,59 @@ describe('pairing', () => {
     expect(parseQr(JSON.stringify({ ...ok, token: 'short' }))).toBeNull();
     expect(parseQr(JSON.stringify({ ...ok, v: 2 }))).toBeNull();
     expect(parseQr('https://example.com')).toBeNull();
+  });
+
+  it('exchanges the shared profiles and shows both lists before Allow', async () => {
+    const seen: string[] = [];
+    const { host, guest } = pairUp({
+      hostShare: [{ id: 'p1', name: 'Father' }],
+      guestShare: [{ id: 'p9', name: 'Alex' }],
+      hostConfirm: async (_peer, theirs, mine) => {
+        seen.push(`host sees ${theirs.map((p) => p.name)} / ${mine.map((p) => p.name)}`);
+        return true;
+      },
+      guestConfirm: async (_peer, theirs, mine) => {
+        seen.push(`guest sees ${theirs.map((p) => p.name)} / ${mine.map((p) => p.name)}`);
+        return true;
+      },
+    });
+    const [a, b] = await Promise.all([host, guest]);
+    expect(seen.sort()).toEqual(['guest sees Father / Alex', 'host sees Alex / Father']);
+    expect(a.myShares).toEqual([{ id: 'p1', name: 'Father' }]);
+    expect(a.theirShares).toEqual([{ id: 'p9', name: 'Alex' }]);
+    expect(b.theirShares).toEqual([{ id: 'p1', name: 'Father' }]);
+  });
+
+  it('refuses to pair when neither phone shares a profile', async () => {
+    const { host, guest } = pairUp({ hostShare: [], guestShare: [] });
+    await expect(host).rejects.toEqual(new PairError('nothing-shared'));
+    await expect(guest).rejects.toBeInstanceOf(PairError);
+  });
+
+  it('never sends profile names before the code is proven', async () => {
+    const lines: string[] = [];
+    const [h, g] = wire();
+    g.onLine((l) => lines.push(l));
+    const host = runPairing({
+      role: 'host',
+      conn: h,
+      me: { id: 'host-id', name: 'Host' },
+      nonce: 'n1',
+      crypto: fakeCrypto(),
+      keys: { code: codeKey('123456') },
+      share: [{ id: 'p1', name: 'Father' }],
+      confirm: yes,
+    });
+    const base = { id: 'evil', name: 'Evil', nonce: 'x', pub: 'p' };
+    const wrong: PairHello = {
+      type: 'pair',
+      ...base,
+      proof: proofFor(hmac, codeKey('000000'), base),
+    };
+    g.send(JSON.stringify({ type: 'pairStart', method: 'code', commit: commitFor(hmac, wrong) }));
+    await new Promise((r) => setTimeout(r, 0));
+    g.send(JSON.stringify(wrong));
+    await expect(host).rejects.toEqual(new PairError('wrong-code'));
+    expect(lines.join(' ')).not.toContain('Father');
   });
 });

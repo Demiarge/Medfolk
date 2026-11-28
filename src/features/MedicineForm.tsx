@@ -5,7 +5,7 @@ import { StyleSheet, View } from 'react-native';
 import { AppButton } from '@/components/AppButton';
 import { AppText } from '@/components/AppText';
 import { ChipRow, ChoiceTile, FilterChip, TileGrid } from '@/components/Chips';
-import { DateField, FormSection, pickTime, SwitchRow } from '@/components/Fields';
+import { DateField, FormSection, pickTime, SwitchRow, TimeField } from '@/components/Fields';
 import { IconButton } from '@/components/IconButton';
 import { DraftPhotoStrip, PhotoStrip } from '@/components/PhotoStrip';
 import { Screen } from '@/components/Screen';
@@ -21,7 +21,15 @@ import {
   type MedicineType,
 } from '@/domain/constants';
 import { todayLocal } from '@/domain/dates';
-import { formatAmount, formatPattern, parseAmount, stepAmount } from '@/domain/dose';
+import {
+  evenlySpacedTimes,
+  formatAmount,
+  formatPattern,
+  MAX_TIMES_PER_DAY,
+  MIN_TIMES_PER_DAY,
+  parseAmount,
+  stepAmount,
+} from '@/domain/dose';
 import { latinDigits } from '@/domain/text';
 import { useDevicePrefs, useProfiles, type Medicine, type MedicineSlot } from '@/db/queries';
 import { usePrescriptions } from '@/db/repos/care';
@@ -34,6 +42,10 @@ import { strings } from '@/strings';
 import { icons, medicineTypeIcons, useAppTheme } from '@/theme';
 
 type CustomRow = { key: string; id?: string; minuteOfDay: number; amount: number };
+type ScheduleMode = 'slots' | 'times' | 'asNeeded';
+const SCHEDULE_MODES: readonly ScheduleMode[] = ['slots', 'times', 'asNeeded'];
+const DEFAULT_TIMES = 4;
+const DEFAULT_FIRST_MINUTE = 8 * 60;
 
 type MedicineFormProps = {
   /** Editing: the medicine with its live slots and current stock. */
@@ -43,6 +55,16 @@ type MedicineFormProps = {
 };
 
 let rowKey = 0;
+
+/** Fresh rows for "Times a day", keeping the amounts already set for each position. */
+function spacedRows(count: number, first: number, old: CustomRow[]): CustomRow[] {
+  return evenlySpacedTimes(count, first).map((minuteOfDay, i) => ({
+    key: old[i]?.key ?? `c${rowKey++}`,
+    id: old[i]?.id,
+    minuteOfDay,
+    amount: old[i]?.amount ?? 0,
+  }));
+}
 
 export function MedicineForm({
   existing,
@@ -70,17 +92,32 @@ export function MedicineForm({
   const [type, setType] = useState<MedicineType>(med?.type ?? 'tablet');
   const [strength, setStrength] = useState(med?.strength ?? '');
   const [fixed, setFixed] = useState<Record<DaySlot, number>>(initialFixed);
-  const [custom, setCustom] = useState<CustomRow[]>(
-    (existing?.slots ?? [])
-      .filter((s) => s.slot === 'custom')
-      .map((s) => ({
-        key: `c${rowKey++}`,
-        id: s.id,
-        minuteOfDay: s.minuteOfDay ?? 0,
-        amount: s.amount,
-      })),
+  const savedCustom: CustomRow[] = (existing?.slots ?? [])
+    .filter((s) => s.slot === 'custom')
+    .map((s) => ({
+      key: `c${rowKey++}`,
+      id: s.id,
+      minuteOfDay: s.minuteOfDay ?? 0,
+      amount: s.amount,
+    }));
+  const savedMode: ScheduleMode = med?.asNeeded
+    ? 'asNeeded'
+    : med?.timesPerDay != null
+      ? 'times'
+      : 'slots';
+  const [mode, setMode] = useState<ScheduleMode>(savedMode);
+  const asNeeded = mode === 'asNeeded';
+  // Extra times next to morning / noon / night.
+  const [custom, setCustom] = useState<CustomRow[]>(savedMode === 'slots' ? savedCustom : []);
+  const [timesCount, setTimesCount] = useState(med?.timesPerDay ?? DEFAULT_TIMES);
+  const [firstMinute, setFirstMinute] = useState(
+    savedMode === 'times'
+      ? (savedCustom[0]?.minuteOfDay ?? DEFAULT_FIRST_MINUTE)
+      : DEFAULT_FIRST_MINUTE,
   );
-  const [asNeeded, setAsNeeded] = useState(med?.asNeeded ?? false);
+  const [timesRows, setTimesRows] = useState<CustomRow[]>(() =>
+    savedMode === 'times' ? savedCustom : spacedRows(DEFAULT_TIMES, DEFAULT_FIRST_MINUTE, []),
+  );
   const [asNeededAmount, setAsNeededAmount] = useState(med?.asNeededAmount ?? 1);
   const [meal, setMeal] = useState<MealTiming>(med?.mealTiming ?? 'any');
   const [startDate, setStartDate] = useState(med?.courseStartDate ?? todayLocal());
@@ -104,7 +141,10 @@ export function MedicineForm({
     const dayCount = Number(latinDigits(days.trim()));
     const stockValue = stock.trim() ? parseAmount(stock) : null;
     const hasDose =
-      asNeeded || DAY_SLOTS.some((s) => fixed[s] > 0) || custom.some((c) => c.amount > 0);
+      mode === 'asNeeded' ||
+      (mode === 'times'
+        ? timesRows.some((r) => r.amount > 0)
+        : DAY_SLOTS.some((s) => fixed[s] > 0) || custom.some((c) => c.amount > 0));
     const next = {
       name: name.trim() ? undefined : strings.form.nameRequired,
       pattern: hasDose ? undefined : strings.form.patternRequired,
@@ -133,12 +173,11 @@ export function MedicineForm({
           asNeededAmount,
           courseStartDate: startDate,
           courseDays: ongoing ? null : dayCount,
-          fixed,
-          custom: custom.map(({ id: slotId, minuteOfDay, amount }) => ({
-            id: slotId,
-            minuteOfDay,
-            amount,
-          })),
+          fixed: mode === 'slots' ? fixed : { morning: 0, noon: 0, night: 0 },
+          custom: (mode === 'times' ? timesRows : custom).map(
+            ({ id: slotId, minuteOfDay, amount }) => ({ id: slotId, minuteOfDay, amount }),
+          ),
+          timesPerDay: mode === 'times' ? timesRows.length : null,
           stockQty: unit === 'use' ? null : stockChanged ? stockValue : undefined,
           prescriptionId:
             prescriptionId && prescriptionList.some((p) => p.id === prescriptionId)
@@ -159,6 +198,58 @@ export function MedicineForm({
       setSaving(false);
     }
   };
+
+  const respace = (count: number, first: number) => {
+    setTimesCount(count);
+    setFirstMinute(first);
+    setTimesRows((old) => spacedRows(count, first, old));
+  };
+
+  const timeRow = (row: CustomRow, setRows: typeof setCustom, removable: boolean) => (
+    <View key={row.key} style={[styles.row, styles.middle, { gap: theme.spacing.xs }]}>
+      <AppButton
+        variant="secondary"
+        icon={icons.time}
+        label={f.time(row.minuteOfDay)}
+        onPress={() =>
+          pickTime(row.minuteOfDay, f.h24, (minuteOfDay) =>
+            setRows((rows) => rows.map((r) => (r.key === row.key ? { ...r, minuteOfDay } : r))),
+          )
+        }
+      />
+      <IconButton
+        icon={icons.minus}
+        accessibilityLabel={strings.a11y.decrease(f.time(row.minuteOfDay))}
+        onPress={() =>
+          setRows((rows) =>
+            rows.map((r) =>
+              r.key === row.key ? { ...r, amount: stepAmount(r.amount, -1, unit) } : r,
+            ),
+          )
+        }
+      />
+      <AppText variant="number-md">{formatAmount(row.amount)}</AppText>
+      <IconButton
+        icon={icons.add}
+        accessibilityLabel={strings.a11y.increase(f.time(row.minuteOfDay))}
+        onPress={() =>
+          setRows((rows) =>
+            rows.map((r) =>
+              r.key === row.key ? { ...r, amount: stepAmount(r.amount, 1, unit) } : r,
+            ),
+          )
+        }
+      />
+      <View style={styles.flex} />
+      {removable ? (
+        <IconButton
+          icon={icons.remove}
+          accessibilityLabel={strings.form.removeTime}
+          onPress={() => setRows((rows) => rows.filter((r) => r.key !== row.key))}
+        />
+      ) : null}
+    </View>
+  );
 
   const addCustomTime = () =>
     pickTime(12 * 60, f.h24, (minuteOfDay) =>
@@ -186,7 +277,7 @@ export function MedicineForm({
               <FilterChip
                 key={p.id}
                 label={p.name}
-                dotColor={theme.colors.profile[p.color]}
+                avatar={p.avatar}
                 selected={profileId === p.id}
                 onPress={() => setProfileId(p.id)}
               />
@@ -238,23 +329,64 @@ export function MedicineForm({
       </FormSection>
 
       <FormSection title={strings.form.pattern}>
-        <SwitchRow
-          icon={icons.asNeeded}
-          title={strings.form.asNeeded}
-          subtitle={strings.form.asNeededHint}
-          value={asNeeded}
-          onValueChange={setAsNeeded}
-        />
-        {asNeeded ? (
-          <View style={styles.row}>
-            <Stepper
-              label={`${strings.form.asNeededAmount} (${unitWord})`}
-              value={asNeededAmount}
-              unit={unit}
-              onChange={setAsNeededAmount}
+        <TileGrid>
+          {SCHEDULE_MODES.map((m) => (
+            <ChoiceTile
+              key={m}
+              icon={m === 'asNeeded' ? icons.asNeeded : icons.time}
+              label={strings.form.modes[m]}
+              selected={mode === m}
+              onPress={() => setMode(m)}
             />
-          </View>
-        ) : (
+          ))}
+        </TileGrid>
+        {mode === 'asNeeded' ? (
+          <>
+            <AppText variant="body-md" tone="variant">
+              {strings.form.asNeededHint}
+            </AppText>
+            <View style={styles.row}>
+              <Stepper
+                label={`${strings.form.asNeededAmount} (${unitWord})`}
+                value={asNeededAmount}
+                unit={unit}
+                onChange={setAsNeededAmount}
+              />
+            </View>
+          </>
+        ) : null}
+        {mode === 'times' ? (
+          <>
+            <View style={[styles.row, styles.middle, { gap: theme.spacing.xs }]}>
+              <AppText variant="label-lg" style={styles.flex}>
+                {strings.form.timesCount}
+              </AppText>
+              <IconButton
+                icon={icons.minus}
+                accessibilityLabel={strings.a11y.decrease(strings.form.timesCount)}
+                disabled={timesCount <= MIN_TIMES_PER_DAY}
+                onPress={() => respace(timesCount - 1, firstMinute)}
+              />
+              <AppText variant="number-md">{String(timesCount)}</AppText>
+              <IconButton
+                icon={icons.add}
+                accessibilityLabel={strings.a11y.increase(strings.form.timesCount)}
+                disabled={timesCount >= MAX_TIMES_PER_DAY}
+                onPress={() => respace(timesCount + 1, firstMinute)}
+              />
+            </View>
+            <TimeField
+              label={strings.form.firstTime}
+              minute={firstMinute}
+              onChange={(minute) => respace(timesCount, minute)}
+            />
+            <AppText variant="body-md" tone="variant">
+              {strings.form.timesHint(unitWord)}
+            </AppText>
+            {timesRows.map((row) => timeRow(row, setTimesRows, false))}
+          </>
+        ) : null}
+        {mode === 'slots' ? (
           <>
             <AppText
               variant="number-lg"
@@ -276,51 +408,7 @@ export function MedicineForm({
                 />
               ))}
             </View>
-            {custom.map((row) => (
-              <View key={row.key} style={[styles.row, styles.middle, { gap: theme.spacing.xs }]}>
-                <AppButton
-                  variant="secondary"
-                  icon={icons.time}
-                  label={f.time(row.minuteOfDay)}
-                  onPress={() =>
-                    pickTime(row.minuteOfDay, f.h24, (minuteOfDay) =>
-                      setCustom((rows) =>
-                        rows.map((r) => (r.key === row.key ? { ...r, minuteOfDay } : r)),
-                      ),
-                    )
-                  }
-                />
-                <IconButton
-                  icon={icons.minus}
-                  accessibilityLabel={strings.a11y.decrease(f.time(row.minuteOfDay))}
-                  onPress={() =>
-                    setCustom((rows) =>
-                      rows.map((r) =>
-                        r.key === row.key ? { ...r, amount: stepAmount(r.amount, -1, unit) } : r,
-                      ),
-                    )
-                  }
-                />
-                <AppText variant="number-md">{formatAmount(row.amount)}</AppText>
-                <IconButton
-                  icon={icons.add}
-                  accessibilityLabel={strings.a11y.increase(f.time(row.minuteOfDay))}
-                  onPress={() =>
-                    setCustom((rows) =>
-                      rows.map((r) =>
-                        r.key === row.key ? { ...r, amount: stepAmount(r.amount, 1, unit) } : r,
-                      ),
-                    )
-                  }
-                />
-                <View style={styles.flex} />
-                <IconButton
-                  icon={icons.remove}
-                  accessibilityLabel={strings.form.removeTime}
-                  onPress={() => setCustom((rows) => rows.filter((r) => r.key !== row.key))}
-                />
-              </View>
-            ))}
+            {custom.map((row) => timeRow(row, setCustom, true))}
             <AppButton
               variant="text"
               icon={icons.add}
@@ -328,7 +416,7 @@ export function MedicineForm({
               onPress={addCustomTime}
             />
           </>
-        )}
+        ) : null}
         {errors.pattern ? (
           <AppText variant="body-sm" tone="error">
             {errors.pattern}

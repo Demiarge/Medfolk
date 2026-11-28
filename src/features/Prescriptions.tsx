@@ -186,7 +186,7 @@ export function PrescriptionsSection({ profileId }: { profileId: string }) {
   );
 
   return (
-    <FormSection title={strings.prescriptions.group}>
+    <View style={{ gap: theme.spacing.sm }}>
       {list.length === 0 ? (
         <AppText variant="body-md" tone="variant">
           {strings.prescriptions.none}
@@ -226,7 +226,7 @@ export function PrescriptionsSection({ profileId }: { profileId: string }) {
         onPress={() => router.push({ pathname: '/prescription/new', params: { profileId } })}
       />
       <UnsortedFiles profileId={profileId} prescriptions={list} files={files} />
-    </FormSection>
+    </View>
   );
 }
 

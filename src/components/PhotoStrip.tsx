@@ -11,7 +11,7 @@ import {
   addPdf,
   deletePhoto,
   isPdf,
-  openPdf,
+  namedPdfCopy,
   photoUri,
   pickPhoto,
   savePhoto,
@@ -157,6 +157,7 @@ function SourceSheet({
 }
 
 function PdfTile({ file, onLongPress }: { file: Photo; onLongPress: () => void }) {
+  const router = useRouter();
   const theme = useAppTheme();
   const name = file.displayName ?? file.fileName;
   return (
@@ -164,11 +165,16 @@ function PdfTile({ file, onLongPress }: { file: Photo; onLongPress: () => void }
       accessibilityRole="button"
       accessibilityLabel={`${name}, PDF, ${formatBytes(file.byteSize)}`}
       accessibilityHint={strings.prescriptions.pdfHint}
-      onPress={() =>
-        void openPdf(file.fileName, name).then(
-          (ok) => !ok && showSnackbar(strings.prescriptions.cantOpen),
-        )
-      }
+      onPress={() => {
+        try {
+          router.push({
+            pathname: '/pdf',
+            params: { file: namedPdfCopy(file.fileName, name), title: name },
+          });
+        } catch {
+          showSnackbar(strings.prescriptions.cantOpen);
+        }
+      }}
       onLongPress={onLongPress}
       android_ripple={{ color: theme.colors.ripple }}
       style={[

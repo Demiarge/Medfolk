@@ -5,7 +5,7 @@ import {
   storedFileName,
   unsortedPrescriptionFiles,
 } from './files';
-import { planPrescriptionUpdate } from './prescriptions';
+import { groupByPrescription, planPrescriptionUpdate } from './prescriptions';
 
 describe('update prescription', () => {
   const meds = [
@@ -68,5 +68,23 @@ describe('prescription files', () => {
       { id: 'd', ownerType: 'medicine', ownerId: 'm1', deletedAt: null },
     ];
     expect(unsortedPrescriptionFiles(files, new Set(['rx1'])).map((f) => f.id)).toEqual(['a']);
+  });
+});
+
+describe('groupByPrescription', () => {
+  it('lists medicines under their prescription, the rest last', () => {
+    const meds = [
+      { id: 'a', prescriptionId: 'p2' },
+      { id: 'b', prescriptionId: null },
+      { id: 'c', prescriptionId: 'p1' },
+      { id: 'd', prescriptionId: 'gone' },
+      { id: 'e', prescriptionId: 'p2' },
+    ];
+    const groups = groupByPrescription(meds, [{ id: 'p1' }, { id: 'p2' }, { id: 'p3' }]);
+    expect(groups.map((g) => [g.prescription?.id ?? null, g.meds.map((m) => m.id)])).toEqual([
+      ['p1', ['c']],
+      ['p2', ['a', 'e']],
+      [null, ['b', 'd']],
+    ]);
   });
 });

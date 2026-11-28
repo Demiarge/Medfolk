@@ -15,7 +15,7 @@ const TABLES = ['profiles', 'medicines', 'photos'] as const;
 function sample(): Backup {
   return buildBackup({
     tables: {
-      profiles: [row('p1', { name: 'Abbu' }), row('p2', { name: 'Old', deletedAt: 5 })],
+      profiles: [row('p1', { name: 'Father' }), row('p2', { name: 'Old', deletedAt: 5 })],
       medicines: [row('m1', { name: 'Napa' })],
       photos: [
         row('ph1', { fileName: 'ph1.jpg' }),
@@ -77,6 +77,11 @@ describe('backup', () => {
     expect(backupPhotoFiles(sample())).toEqual(['ph1.jpg']);
   });
 
+  it("packs this phone's own profile pictures too", () => {
+    const b = { ...sample(), devicePrefs: [{ profileId: 'p1', localPhoto: 'me.jpg' }] };
+    expect(backupPhotoFiles(b)).toEqual(['ph1.jpg', 'me.jpg']);
+  });
+
   it('round-trips the prescription tables and PDF files', () => {
     const tables = [
       'profiles',
@@ -88,7 +93,7 @@ describe('backup', () => {
     ] as const;
     const b = buildBackup({
       tables: {
-        profiles: [row('p1', { name: 'Abbu' })],
+        profiles: [row('p1', { name: 'Father' })],
         clinics: [row('c1', { profileId: 'p1', name: 'Medinova' })],
         contacts: [
           row('k1', {

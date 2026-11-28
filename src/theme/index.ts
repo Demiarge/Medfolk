@@ -6,6 +6,8 @@ export { darkTheme, lightTheme, withAlpha, type AppTheme } from './theme';
 export { buildNavigationTheme } from './navigation';
 export { icons, medicineTypeIcons, type IconKey, type IconName } from './icons';
 export {
+  A4_POINTS,
+  PAPER,
   PHOTO_VIEWER_BACKGROUND,
   PHOTO_VIEWER_FOREGROUND,
   QR_TILE,

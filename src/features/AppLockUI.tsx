@@ -8,7 +8,7 @@ import { AppText } from '@/components/AppText';
 import { ChipRow, FilterChip } from '@/components/Chips';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SwitchRow } from '@/components/Fields';
-import { GroupTitle, ListRow } from '@/components/ListRow';
+import { ListRow } from '@/components/ListRow';
 import { Sheet } from '@/components/Sheet';
 import { TextField } from '@/components/TextField';
 import { useProfiles } from '@/db/queries';
@@ -100,7 +100,7 @@ function LockContent() {
         secureTextEntry
         maxLength={PIN_MAX}
         onSubmitEditing={submit}
-        autoFocus={!biometric}
+        focusAfterMs={biometric ? undefined : 400}
         error={message}
       />
       <AppButton
@@ -194,7 +194,6 @@ export function AppLockSettings() {
 
   return (
     <>
-      <GroupTitle>{strings.lock.group}</GroupTitle>
       <SwitchRow
         icon={icons.lock}
         title={strings.lock.toggle}
@@ -272,7 +271,6 @@ export function WidgetSettings() {
   const current = profiles.some((p) => p.id === chosen) ? chosen : 'all';
   return (
     <>
-      <GroupTitle>{strings.widget.group}</GroupTitle>
       <View style={{ gap: theme.spacing.sm }}>
         <AppText variant="body-md" tone="variant">
           {strings.widget.profile}
@@ -287,7 +285,7 @@ export function WidgetSettings() {
             <FilterChip
               key={p.id}
               label={p.name}
-              dotColor={theme.colors.profile[p.color]}
+              avatar={p.avatar}
               selected={current === p.id}
               onPress={() => pick(p.id)}
             />

@@ -30,7 +30,7 @@ module.exports = defineConfig([
   expoConfig,
   prettierRecommended,
   {
-    files: ['scripts/**/*.js', '*.config.js', '*.config.ts'],
+    files: ['scripts/**/*.js', 'plugins/**/*.js', '*.config.js', '*.config.ts'],
     languageOptions: { globals: globals.node },
   },
   {

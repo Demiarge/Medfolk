@@ -53,10 +53,10 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="spending"
+        name="people"
         options={{
-          title: strings.tabs.spending,
-          tabBarIcon: tabIcon(icons.tabSpending, icons.tabSpendingInactive),
+          title: strings.tabs.profile,
+          tabBarIcon: tabIcon(icons.tabProfile, icons.tabProfileInactive),
         }}
       />
     </Tabs>

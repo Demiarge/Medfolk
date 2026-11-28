@@ -100,12 +100,20 @@ export function parseBackup(
   };
 }
 
-/** File names referenced by live photo rows; only these are packed and restored. */
-export function backupPhotoFiles(backup: Pick<Backup, 'tables'>): string[] {
-  return (backup.tables.photos ?? [])
+/**
+ * File names referenced by live photo rows and by this phone's own profile pictures; only these
+ * are packed and restored.
+ */
+export function backupPhotoFiles(
+  backup: Pick<Backup, 'tables'> & { devicePrefs?: Row[] },
+): string[] {
+  const synced = (backup.tables.photos ?? [])
     .filter((p) => p.deletedAt == null && typeof p.fileName === 'string')
-    .map((p) => p.fileName as string)
-    .filter((name) => /^[\w.-]+$/.test(name));
+    .map((p) => p.fileName as string);
+  const local = (backup.devicePrefs ?? [])
+    .map((p) => p.localPhoto)
+    .filter((name): name is string => typeof name === 'string');
+  return [...synced, ...local].filter((name) => /^[\w.-]+$/.test(name));
 }
 
 export function backupFileName(localDate: string): string {

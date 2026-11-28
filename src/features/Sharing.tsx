@@ -5,8 +5,10 @@ import { AppText } from '@/components/AppText';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { FormSection, SwitchRow } from '@/components/Fields';
 import { useDbQuery } from '@/db/live';
+import { useProfiles } from '@/db/queries';
 import { listPeers, usePeers } from '@/db/repos/peers';
 import { profileShares } from '@/db/schema';
+import { useSyncStore } from '@/state/sync-store';
 import { strings } from '@/strings';
 import { answerOffer, settleUnshared, shareLocal, stopLocal, type ShareRow } from '@/sync/sharing';
 import { readShares, removeProfileLocally, saveShareChange } from '@/sync/sqlite-store';
@@ -25,6 +27,19 @@ export function useSharedBy(profileId: string): string | null {
     (r) => r.profileId === profileId && r.direction === 'in' && r.state === 'active',
   );
   return row ? (peers.find((p) => p.deviceId === row.peerId)?.name ?? null) : null;
+}
+
+/** profile id -> name of the paired phone it was received from. */
+export function useReceivedFrom(): Map<string, string> {
+  const rows = useShareRows();
+  const peers = usePeers();
+  const out = new Map<string, string>();
+  for (const r of rows) {
+    if (r.direction !== 'in' || r.state !== 'active') continue;
+    const phone = peers.find((p) => p.deviceId === r.peerId)?.name;
+    if (phone) out.set(r.profileId, phone);
+  }
+  return out;
 }
 
 /** Names of phones a profile is actively shared with (for the delete warning). */
@@ -155,4 +170,52 @@ export function SharePrompts() {
     );
   }
   return null;
+}
+
+/** Before showing or scanning a code: which of this phone's profiles to share. */
+export function PairProfileChooser({ onNext }: { onNext: () => void }) {
+  const theme = useAppTheme();
+  const profiles = useProfiles();
+  const chosen = useSyncStore((s) => s.pairShare);
+  const toggle = (id: string, name: string, on: boolean) =>
+    useSyncStore.setState({
+      pairShare: on ? [...chosen, { id, name }] : chosen.filter((p) => p.id !== id),
+    });
+  return (
+    <View style={{ gap: theme.spacing.md }}>
+      <AppText variant="headline-md" accessibilityRole="header">
+        {strings.sync.chooseTitle}
+      </AppText>
+      <AppText variant="body-md" tone="variant">
+        {strings.sync.chooseHint}
+      </AppText>
+      <View>
+        {profiles.map((p) => (
+          <SwitchRow
+            key={p.id}
+            title={p.name}
+            value={chosen.some((c) => c.id === p.id)}
+            onValueChange={(on) => toggle(p.id, p.name, on)}
+          />
+        ))}
+      </View>
+      <AppButton label={strings.sync.chooseNext} onPress={onNext} fullWidth />
+    </View>
+  );
+}
+
+/** "Sharing: Father · Change" once the list is chosen. */
+export function PairChoiceSummary({ onChange }: { onChange: () => void }) {
+  const theme = useAppTheme();
+  const chosen = useSyncStore((s) => s.pairShare);
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: theme.spacing.sm }}>
+      <AppText variant="body-lg" style={{ flex: 1 }}>
+        {chosen.length
+          ? strings.sync.chosenSome(chosen.map((p) => p.name).join(', '))
+          : strings.sync.chosenNone}
+      </AppText>
+      <AppButton variant="text" label={strings.sync.change} onPress={onChange} />
+    </View>
+  );
 }

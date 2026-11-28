@@ -1,6 +1,10 @@
 package expo.modules.medfolknet
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.pdf.PdfRenderer
+import android.os.ParcelFileDescriptor
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
@@ -313,6 +317,37 @@ class MedfolkNetModule : Module() {
           }
         }
       }
+    }
+
+    // One JPEG per page, `width` pixels wide. Throws for files PdfRenderer can't open
+    // (password-protected or broken), so the caller can fall back to another app.
+    AsyncFunction("renderPdf") { sourceFile: String, destDir: String, width: Int ->
+      val dir = File(path(destDir))
+      dir.mkdirs()
+      val pages = mutableListOf<Map<String, Any>>()
+      val fd = ParcelFileDescriptor.open(File(path(sourceFile)), ParcelFileDescriptor.MODE_READ_ONLY)
+      val renderer = PdfRenderer(fd)
+      try {
+        for (i in 0 until renderer.pageCount) {
+          val page = renderer.openPage(i)
+          try {
+            val height = (width.toDouble() * page.height / page.width).toInt()
+            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            bitmap.eraseColor(Color.WHITE)
+            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+            val out = File(dir, "page-${i + 1}.jpg")
+            FileOutputStream(out).use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            bitmap.recycle()
+            pages.add(mapOf("uri" to android.net.Uri.fromFile(out).toString(), "width" to width, "height" to height))
+          } finally {
+            page.close()
+          }
+        }
+      } finally {
+        renderer.close()
+        fd.close()
+      }
+      pages
     }
 
     OnDestroy {

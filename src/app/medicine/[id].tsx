@@ -232,7 +232,7 @@ export default function MedicineDetailScreen() {
           ) : (
             <>
               <AppText variant="number-md">
-                {`${formatPattern(fixed)} · ${strings.meal[medicine.mealTiming]}`}
+                {`${medicine.timesPerDay != null ? strings.medicines.timesADay(slots.length) : formatPattern(fixed)} · ${strings.meal[medicine.mealTiming]}`}
               </AppText>
               {slots
                 .map((s) => ({

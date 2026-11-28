@@ -3,7 +3,7 @@ import { buildIcs } from './ics';
 describe('ics export', () => {
   const ics = buildIcs(
     [
-      { uid: 'a@medfolk', title: 'Last day of Napa, 500 mg (Abbu)', date: '2026-11-30' },
+      { uid: 'a@medfolk', title: 'Last day of Napa, 500 mg (Father)', date: '2026-11-30' },
       {
         uid: 'b@medfolk',
         title: 'Dr. Rahman visit',
@@ -27,7 +27,7 @@ describe('ics export', () => {
   });
 
   it('escapes commas, semicolons and newlines', () => {
-    expect(lines).toContain('SUMMARY:Last day of Napa\\, 500 mg (Abbu)');
+    expect(lines).toContain('SUMMARY:Last day of Napa\\, 500 mg (Father)');
     expect(lines).toContain('DESCRIPTION:Bring reports\\;\\nfasting');
   });
 

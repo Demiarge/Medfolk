@@ -2,7 +2,7 @@ import { monthSpending, spendingMonths, type SpendEntry } from './spending';
 
 const e = (over: Partial<SpendEntry>): SpendEntry => ({
   medicineId: 'napa',
-  profileId: 'abbu',
+  profileId: 'father',
   pricePaidMinor: 6500,
   printedPriceMinor: 6800,
   packsBought: 1,
@@ -16,7 +16,7 @@ describe('monthly spending', () => {
   const entries = [
     e({}),
     e({ packsBought: 2, purchasedOn: '2026-11-20' }),
-    e({ medicineId: 'seclo', profileId: 'ammu', pricePaidMinor: 12000, printedPriceMinor: null }),
+    e({ medicineId: 'seclo', profileId: 'mother', pricePaidMinor: 12000, printedPriceMinor: null }),
     e({ packsBought: 0 }), // price noted only
     e({ deletedAt: 5 }),
     e({ purchasedOn: '2026-10-31' }),
@@ -34,12 +34,12 @@ describe('monthly spending', () => {
   it('groups by profile and medicine, biggest first', () => {
     const m = monthSpending(entries, { year: 2026, month: 11 }, 'BDT');
     expect(m.byProfile).toEqual([
-      { profileId: 'abbu', totalMinor: 26000 },
-      { profileId: 'ammu', totalMinor: 12000 },
+      { profileId: 'father', totalMinor: 26000 },
+      { profileId: 'mother', totalMinor: 12000 },
     ]);
     expect(m.byMedicine[0]).toEqual({
       medicineId: 'napa',
-      profileId: 'abbu',
+      profileId: 'father',
       totalMinor: 26000,
       packs: 4,
     });

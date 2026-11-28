@@ -1,7 +1,7 @@
 import { Image } from 'expo-image';
 import { useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { FAB } from 'react-native-paper';
 
 import { AppIcon } from '@/components/AppIcon';
@@ -18,6 +18,7 @@ import type { DaySlot } from '@/domain/constants';
 import { isCourseFinished } from '@/domain/course';
 import { todayLocal } from '@/domain/dates';
 import { dailyAmount, formatPattern } from '@/domain/dose';
+import { groupByPrescription } from '@/domain/prescriptions';
 import { daysLeft, stockLevel } from '@/domain/stock';
 import { photoUri } from '@/features/photos';
 import {
@@ -28,6 +29,7 @@ import {
   type Medicine,
   type MedicineSlot,
 } from '@/db/queries';
+import { usePrescriptions, type Prescription } from '@/db/repos/care';
 import { medicineTitle } from '@/format';
 import { useSettingsStore } from '@/state/settings-store';
 import { strings } from '@/strings';
@@ -71,8 +73,10 @@ function MedicineRow({
   const schedule = med.asNeeded
     ? strings.slots.asNeeded
     : [
-        formatPattern(pattern(slots)),
-        customCount ? strings.medicines.extraTimes(customCount) : '',
+        med.timesPerDay != null
+          ? strings.medicines.timesADay(customCount)
+          : formatPattern(pattern(slots)),
+        med.timesPerDay == null && customCount ? strings.medicines.extraTimes(customCount) : '',
         strings.meal[med.mealTiming],
       ]
         .filter(Boolean)
@@ -139,6 +143,45 @@ function MedicineRow({
   );
 }
 
+function PrescriptionHeader({ prescription }: { prescription: Prescription | null }) {
+  const router = useRouter();
+  const theme = useAppTheme();
+  const spacing = {
+    gap: theme.spacing.sm,
+    marginTop: theme.spacing.sm,
+    marginBottom: theme.spacing.md,
+  };
+  if (!prescription) {
+    return (
+      <View accessibilityRole="header" style={[styles.row, spacing]}>
+        <AppIcon name={icons.tabMedicines} color={theme.colors.onSurfaceVariant} />
+        <AppText variant="label-lg" tone="variant" style={styles.flex}>
+          {strings.medicines.noPrescription}
+        </AppText>
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityHint={strings.medicines.openPrescription}
+      onPress={() =>
+        router.push({
+          pathname: '/prescription/[id]',
+          params: { id: prescription.id, profileId: prescription.profileId },
+        })
+      }
+      android_ripple={{ color: theme.colors.ripple }}
+      style={[styles.row, spacing, { minHeight: theme.sizes.touchTarget }]}>
+      <AppIcon name={icons.prescription} color={theme.colors.primary} />
+      <AppText variant="label-lg" style={[styles.flex, { color: theme.colors.primary }]}>
+        {prescription.title}
+      </AppText>
+      <AppIcon name={icons.chevronRight} color={theme.colors.primary} />
+    </Pressable>
+  );
+}
+
 export default function MedicinesScreen() {
   const router = useRouter();
   const theme = useAppTheme();
@@ -147,6 +190,7 @@ export default function MedicinesScreen() {
   const slots = useSlots();
   const totals = useStockTotals();
   const photos = useFirstPhotos();
+  const prescriptions = usePrescriptions();
   const lowDays = useSettingsStore((s) => s.settings.lowStockDays);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('active');
@@ -224,31 +268,39 @@ export default function MedicinesScreen() {
                       styles.row,
                       { gap: theme.spacing.sm, marginVertical: theme.spacing.md },
                     ]}>
-                    <Avatar name={group.profile.name} color={group.profile.color} size="card" />
+                    <Avatar name={group.profile.name} avatar={group.profile.avatar} size="card" />
                     <AppText variant="headline-md">{group.profile.name}</AppText>
                   </View>
                 ) : null}
-                {group.meds.map((med) => {
-                  const medSlots = slotsByMed.get(med.id) ?? [];
-                  const t = totals.get(med.id);
-                  const stock =
-                    med.stockQty == null || med.doseUnit === 'use'
-                      ? null
-                      : med.stockQty + (t?.added ?? 0) - (t?.taken ?? 0);
-                  const perDay = med.asNeeded ? 0 : dailyAmount(medSlots.map((s) => s.amount));
-                  const days = daysLeft(stock, perDay);
-                  const photo = photos.get(med.id);
-                  return (
-                    <MedicineRow
-                      key={med.id}
-                      med={med}
-                      slots={medSlots}
-                      stockLine={days != null ? strings.medicines.daysLeft(days) : undefined}
-                      level={stockLevel(stock, days, lowDays)}
-                      photo={photo ? photoUri(photo.fileName) : undefined}
-                    />
-                  );
-                })}
+                {groupByPrescription(group.meds, prescriptions).map((pg, _, all) => (
+                  <View key={pg.prescription?.id ?? 'none'}>
+                    {/* With no prescriptions at all, a lone "Not from a prescription" is noise. */}
+                    {pg.prescription || all.length > 1 ? (
+                      <PrescriptionHeader prescription={pg.prescription} />
+                    ) : null}
+                    {pg.meds.map((med) => {
+                      const medSlots = slotsByMed.get(med.id) ?? [];
+                      const t = totals.get(med.id);
+                      const stock =
+                        med.stockQty == null || med.doseUnit === 'use'
+                          ? null
+                          : med.stockQty + (t?.added ?? 0) - (t?.taken ?? 0);
+                      const perDay = med.asNeeded ? 0 : dailyAmount(medSlots.map((s) => s.amount));
+                      const days = daysLeft(stock, perDay);
+                      const photo = photos.get(med.id);
+                      return (
+                        <MedicineRow
+                          key={med.id}
+                          med={med}
+                          slots={medSlots}
+                          stockLine={days != null ? strings.medicines.daysLeft(days) : undefined}
+                          level={stockLevel(stock, days, lowDays)}
+                          photo={photo ? photoUri(photo.fileName) : undefined}
+                        />
+                      );
+                    })}
+                  </View>
+                ))}
               </View>
             ))
           ) : (

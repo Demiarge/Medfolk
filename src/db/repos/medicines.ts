@@ -30,6 +30,8 @@ export type MedicineInput = {
   courseDays: number | null;
   fixed: Record<DaySlot, number>;
   custom: CustomSlotInput[];
+  /** Set for "Times a day": how many evenly spaced times the custom slots were made from. */
+  timesPerDay: number | null;
   /** undefined = leave stock as it is; null = stop tracking. */
   stockQty?: number | null;
   /** undefined = leave the link as it is. */
@@ -114,6 +116,7 @@ export function saveMedicine(input: MedicineInput, existingId?: string): string 
       mealTiming: input.mealTiming,
       asNeeded: input.asNeeded,
       asNeededAmount: input.asNeededAmount,
+      timesPerDay: input.asNeeded ? null : input.timesPerDay,
       courseStartDate: input.courseStartDate,
       courseDays: input.courseDays,
       ...(input.prescriptionId !== undefined ? { prescriptionId: input.prescriptionId } : {}),

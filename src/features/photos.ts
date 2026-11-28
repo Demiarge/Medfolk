@@ -10,7 +10,12 @@ import type { Photo } from '@/db/queries';
 import { addPhotoRow, deletePhotoRow } from '@/db/repos/photos';
 
 // Prescriptions keep more pixels so handwriting stays readable.
-const LONG_SIDE: Record<PhotoOwnerType, number> = { medicine: 1000, prescription: 1600 };
+// Profile pictures only ever show as a small circle.
+const LONG_SIDE: Record<PhotoOwnerType, number> = {
+  medicine: 1000,
+  prescription: 1600,
+  avatar: 512,
+};
 const JPEG_QUALITY = 0.7;
 
 export type PickedPhoto = { uri: string; width: number; height: number };
@@ -53,8 +58,7 @@ export type SavePhotoInput = {
   profileId: string;
 };
 
-export async function savePhoto({ picked, ownerType, ownerId, profileId }: SavePhotoInput) {
-  const long = LONG_SIDE[ownerType];
+async function storeResized(picked: PickedPhoto, long: number) {
   const landscape = picked.width >= picked.height;
   const context = ImageManipulator.manipulate(picked.uri);
   if (Math.max(picked.width, picked.height) > long) {
@@ -67,7 +71,11 @@ export async function savePhoto({ picked, ownerType, ownerId, profileId }: SaveP
   const fileName = `${id}.jpg`;
   const target = new File(photosDirectory(), fileName);
   await new File(saved.uri).move(target);
+  return { id, fileName, target, width: saved.width, height: saved.height };
+}
 
+export async function savePhoto({ picked, ownerType, ownerId, profileId }: SavePhotoInput) {
+  const { id, fileName, target, width, height } = await storeResized(picked, LONG_SIDE[ownerType]);
   addPhotoRow({
     id,
     ownerType,
@@ -76,9 +84,19 @@ export async function savePhoto({ picked, ownerType, ownerId, profileId }: SaveP
     fileName,
     byteSize: target.size,
     sha256: await target.digest('SHA-256'),
-    width: saved.width,
-    height: saved.height,
+    width,
+    height,
   });
+}
+
+/** A profile picture for this phone only: a file with no photo row, so it never syncs. */
+export async function saveLocalAvatar(picked: PickedPhoto): Promise<string> {
+  return (await storeResized(picked, LONG_SIDE.avatar)).fileName;
+}
+
+export function deleteLocalFile(fileName: string) {
+  const file = photoFile(fileName);
+  if (file.exists) file.delete();
 }
 
 export function deletePhoto(photo: Photo) {
@@ -125,15 +143,17 @@ export async function addPdf(input: {
   }
 }
 
-/** Opens a PDF in the phone's own viewer. False when no app can show it. */
-export async function openPdf(fileName: string, title?: string | null): Promise<boolean> {
-  const file = photoFile(fileName);
-  try {
-    await file.preview({ mimeType: 'application/pdf', title: title ?? undefined });
-    return true;
-  } catch {
-    return false;
-  }
+/**
+ * A cache copy of a stored PDF named like the original, so Share and other apps show the
+ * real name instead of the stored hash name.
+ */
+export function namedPdfCopy(fileName: string, title: string): string {
+  const dir = new Directory(Paths.cache, 'open');
+  if (dir.exists) dir.delete();
+  dir.create({ intermediates: true });
+  const target = new File(dir, title.toLowerCase().endsWith('.pdf') ? title : `${title}.pdf`);
+  photoFile(fileName).copySync(target);
+  return target.uri;
 }
 
 export const isPdf = (photo: Pick<Photo, 'mimeType'>) => photo.mimeType === 'application/pdf';

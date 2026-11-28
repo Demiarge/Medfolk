@@ -3,6 +3,7 @@ import { useState, type ComponentProps, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { useMedicines, useProfiles, type Profile } from '@/db/queries';
+import { useReceivedFrom } from '@/features/Sharing';
 import { useSettingsStore } from '@/state/settings-store';
 import { strings } from '@/strings';
 import { icons, useAppTheme } from '@/theme';
@@ -10,6 +11,7 @@ import { icons, useAppTheme } from '@/theme';
 import { AppIcon } from './AppIcon';
 import { AppText } from './AppText';
 import { Avatar } from './Avatar';
+import { ChipRow, FilterChip } from './Chips';
 import { IconButton } from './IconButton';
 import { Sheet } from './Sheet';
 
@@ -101,6 +103,7 @@ export function ProfileSheet({ visible, onDismiss }: { visible: boolean; onDismi
   const { profile, profiles } = useProfileFilter();
   const medicines = useMedicines();
   const count = (id: string) => medicines.filter((m) => m.profileId === id).length;
+  const from = useReceivedFrom();
 
   const choose = (value: string) => {
     setProfileFilter(value);
@@ -108,8 +111,10 @@ export function ProfileSheet({ visible, onDismiss }: { visible: boolean; onDismi
   };
   const open = (id?: string) => {
     onDismiss();
-    if (id) router.push({ pathname: '/profile/[id]', params: { id } });
-    else router.push('/profile/new');
+    if (id) {
+      setProfileFilter(id);
+      router.navigate('/people');
+    } else router.push('/profile/new');
   };
 
   return (
@@ -127,12 +132,17 @@ export function ProfileSheet({ visible, onDismiss }: { visible: boolean; onDismi
             selected={profile?.id === p.id}
             onPress={() => choose(p.id)}
             onLongPress={() => open(p.id)}
-            leading={<Avatar name={p.name} color={p.color} size="list" />}
+            leading={<Avatar name={p.name} avatar={p.avatar} size="list" />}
             title={p.name}
-            subtitle={strings.profiles.medicineCount(count(p.id))}
+            subtitle={[
+              strings.profiles.medicineCount(count(p.id)),
+              from.has(p.id) ? strings.share.fromPhone(from.get(p.id)!) : null,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
             trailing={
               <IconButton
-                icon={icons.settings}
+                icon={icons.tabProfileInactive}
                 accessibilityLabel={`${strings.profiles.manage}, ${p.name}`}
                 onPress={() => open(p.id)}
               />
@@ -144,8 +154,41 @@ export function ProfileSheet({ visible, onDismiss }: { visible: boolean; onDismi
           leading={<CircleIcon icon={icons.add} />}
           title={strings.profiles.add}
         />
+        <SheetRow
+          onPress={() => {
+            onDismiss();
+            router.push('/spending');
+          }}
+          leading={<CircleIcon icon={icons.spending} />}
+          title={strings.profiles.spending}
+          subtitle={strings.profiles.spendingHint}
+        />
       </View>
     </Sheet>
+  );
+}
+
+/** "All profiles" plus one chip per profile; changes the same choice as the switcher. */
+export function ProfileChips() {
+  const { profile, profiles } = useProfileFilter();
+  if (profiles.length < 2) return null;
+  return (
+    <ChipRow>
+      <FilterChip
+        label={strings.profiles.all}
+        selected={!profile}
+        onPress={() => setProfileFilter('all')}
+      />
+      {profiles.map((p) => (
+        <FilterChip
+          key={p.id}
+          label={p.name}
+          avatar={p.avatar}
+          selected={profile?.id === p.id}
+          onPress={() => setProfileFilter(p.id)}
+        />
+      ))}
+    </ChipRow>
   );
 }
 
@@ -172,7 +215,7 @@ export function ProfileSwitcher() {
           },
         ]}>
         {profile ? (
-          <Avatar name={profile.name} color={profile.color} size="appBar" />
+          <Avatar name={profile.name} avatar={profile.avatar} size="appBar" />
         ) : (
           <AppIcon name={icons.profiles} />
         )}

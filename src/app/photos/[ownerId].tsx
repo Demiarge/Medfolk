@@ -1,122 +1,17 @@
-import { Image } from 'expo-image';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
 import { FlatList, StyleSheet, useWindowDimensions, View } from 'react-native';
-import {
-  GestureDetector,
-  usePanGesture,
-  usePinchGesture,
-  useSimultaneousGestures,
-  useTapGesture,
-} from 'react-native-gesture-handler';
 import { Menu } from 'react-native-paper';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { scheduleOnRN } from 'react-native-worklets';
 
 import { AppText } from '@/components/AppText';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { IconButton } from '@/components/IconButton';
-import { usePhotos, type Photo } from '@/db/queries';
+import { ZoomableImage } from '@/components/ZoomableImage';
+import { usePhotos } from '@/db/queries';
 import { deletePhoto, photoUri } from '@/features/photos';
 import { strings } from '@/strings';
 import { icons, PHOTO_VIEWER_BACKGROUND, PHOTO_VIEWER_FOREGROUND, useAppTheme } from '@/theme';
-
-const MAX_ZOOM = 4;
-const DOUBLE_TAP_ZOOM = 2.5;
-
-function ZoomableImage({
-  photo,
-  width,
-  height,
-  onZoomChange,
-}: {
-  photo: Photo;
-  width: number;
-  height: number;
-  onZoomChange: (zoomed: boolean) => void;
-}) {
-  const scale = useSharedValue(1);
-  const savedScale = useSharedValue(1);
-  const x = useSharedValue(0);
-  const y = useSharedValue(0);
-  const savedX = useSharedValue(0);
-  const savedY = useSharedValue(0);
-  const [zoomed, setZoomed] = useState(false);
-
-  const report = (value: boolean) => {
-    setZoomed(value);
-    onZoomChange(value);
-  };
-
-  const pinch = usePinchGesture({
-    onUpdate: (e) => {
-      'worklet';
-      scale.value = Math.min(MAX_ZOOM, Math.max(1, savedScale.value * e.scale));
-    },
-    onDeactivate: () => {
-      'worklet';
-      if (scale.value < 1.05) {
-        scale.value = withTiming(1);
-        x.value = withTiming(0);
-        y.value = withTiming(0);
-        savedX.value = 0;
-        savedY.value = 0;
-      }
-      savedScale.value = scale.value < 1.05 ? 1 : scale.value;
-      scheduleOnRN(report, savedScale.value > 1);
-    },
-  });
-
-  // Panning only while zoomed; otherwise the pager gets the swipe.
-  const pan = usePanGesture({
-    enabled: zoomed,
-    onUpdate: (e) => {
-      'worklet';
-      x.value = savedX.value + e.translationX;
-      y.value = savedY.value + e.translationY;
-    },
-    onDeactivate: () => {
-      'worklet';
-      savedX.value = x.value;
-      savedY.value = y.value;
-    },
-  });
-
-  const doubleTap = useTapGesture({
-    numberOfTaps: 2,
-    onActivate: () => {
-      'worklet';
-      const next = savedScale.value > 1 ? 1 : DOUBLE_TAP_ZOOM;
-      scale.value = withTiming(next);
-      savedScale.value = next;
-      if (next === 1) {
-        x.value = withTiming(0);
-        y.value = withTiming(0);
-        savedX.value = 0;
-        savedY.value = 0;
-      }
-      scheduleOnRN(report, next > 1);
-    },
-  });
-
-  const gesture = useSimultaneousGestures(pinch, pan, doubleTap);
-  const style = useAnimatedStyle(() => ({
-    transform: [{ translateX: x.value }, { translateY: y.value }, { scale: scale.value }],
-  }));
-
-  return (
-    <GestureDetector gesture={gesture}>
-      <Animated.View style={[{ width, height }, style]}>
-        <Image
-          source={{ uri: photoUri(photo.fileName) }}
-          contentFit="contain"
-          style={StyleSheet.absoluteFill}
-        />
-      </Animated.View>
-    </GestureDetector>
-  );
-}
 
 export default function PhotoViewerScreen() {
   const router = useRouter();
@@ -147,7 +42,12 @@ export default function PhotoViewerScreen() {
         onMomentumScrollEnd={(e) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width))}
         renderItem={({ item }) => (
           <View style={[styles.center, { width, height }]}>
-            <ZoomableImage photo={item} width={width} height={height} onZoomChange={setZoomed} />
+            <ZoomableImage
+              uri={photoUri(item.fileName)}
+              width={width}
+              height={height}
+              onZoomChange={setZoomed}
+            />
           </View>
         )}
       />

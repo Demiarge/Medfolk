@@ -82,11 +82,11 @@ describe('sync session', () => {
   it('copies new rows both ways', async () => {
     const a = phone('A');
     const b = phone('B');
-    a.edit('profiles', 'p1', { name: 'Abbu' });
-    b.edit('profiles', 'p2', { name: 'Ammu' });
+    a.edit('profiles', 'p1', { name: 'Father' });
+    b.edit('profiles', 'p2', { name: 'Mother' });
     const [ra, rb] = await sync(a, b);
-    expect(a.get('profiles', 'p2')?.name).toBe('Ammu');
-    expect(b.get('profiles', 'p1')?.name).toBe('Abbu');
+    expect(a.get('profiles', 'p2')?.name).toBe('Mother');
+    expect(b.get('profiles', 'p1')?.name).toBe('Father');
     expect(ra.received).toBe(1);
     expect(rb.received).toBe(1);
   });
@@ -138,20 +138,20 @@ describe('sync session', () => {
     const a = phone('A');
     const b = phone('B');
     const c = phone('C');
-    a.edit('profiles', 'p1', { name: 'Abbu' }); // made early on A
+    a.edit('profiles', 'p1', { name: 'Father' }); // made early on A
     advance();
     c.edit('profiles', 'p3', { name: 'Me' });
     await sync(b, c); // B and C sync first
     await sync(a, b); // A's older row reaches B after B already synced with C
     await sync(b, c);
-    expect(c.get('profiles', 'p1')?.name).toBe('Abbu');
+    expect(c.get('profiles', 'p1')?.name).toBe('Father');
     expect(a.get('profiles', 'p3')?.name).toBe('Me');
   });
 
   it('a repeat sync with nothing new changes nothing', async () => {
     const a = phone('A');
     const b = phone('B');
-    a.edit('profiles', 'p1', { name: 'Abbu' });
+    a.edit('profiles', 'p1', { name: 'Father' });
     await sync(a, b);
     const [ra, rb] = await sync(a, b);
     expect(ra.received + rb.received).toBe(0);
@@ -161,14 +161,14 @@ describe('sync session', () => {
   it('sends only rows changed since the last sync', async () => {
     const a = phone('A');
     const b = phone('B');
-    a.edit('profiles', 'p1', { name: 'Abbu' });
-    a.edit('profiles', 'p2', { name: 'Ammu' });
+    a.edit('profiles', 'p1', { name: 'Father' });
+    a.edit('profiles', 'p2', { name: 'Mother' });
     await sync(a, b);
     advance();
-    a.edit('profiles', 'p2', { name: 'Ammu ❤' });
+    a.edit('profiles', 'p2', { name: 'Mother ❤' });
     const [ra] = await sync(a, b);
     expect(ra.sent).toBe(1);
-    expect(b.get('profiles', 'p2')?.name).toBe('Ammu ❤');
+    expect(b.get('profiles', 'p2')?.name).toBe('Mother ❤');
   });
 
   it('moves more rows than one batch', async () => {
@@ -265,8 +265,8 @@ describe('per-profile sharing', () => {
     const a = phone('A');
     const b = phone('B');
     shareBoth(a, b, ['p1']);
-    a.edit('profiles', 'p1', { name: 'Abbu' });
-    a.edit('profiles', 'p2', { name: 'Ammu' });
+    a.edit('profiles', 'p1', { name: 'Father' });
+    a.edit('profiles', 'p2', { name: 'Mother' });
     a.edit('medicines', 'm1', { profileId: 'p1', name: 'Napa' });
     a.edit('medicines', 'm2', { profileId: 'p2', name: 'Seclo' });
     a.edit('pharmacies', 'pharmacy:lazz', { name: 'Lazz' });
@@ -294,10 +294,10 @@ describe('per-profile sharing', () => {
       events: [],
     });
     b.edit('profiles', 'p2', { name: 'Not for A' });
-    b.edit('profiles', 'p1', { name: 'Abbu' });
+    b.edit('profiles', 'p1', { name: 'Father' });
     const [ra] = await sync(a, b, false);
     expect(a.get('profiles', 'p2')).toBeUndefined();
-    expect(a.get('profiles', 'p1')?.name).toBe('Abbu');
+    expect(a.get('profiles', 'p1')?.name).toBe('Father');
     expect(ra.ignored).toBe(1);
   });
 
@@ -305,15 +305,15 @@ describe('per-profile sharing', () => {
     const a = phone('A');
     const b = phone('B');
     shareBoth(a, b, ['p1']);
-    a.edit('profiles', 'p2', { name: 'Ammu' });
+    a.edit('profiles', 'p2', { name: 'Mother' });
     a.edit('medicines', 'old', { profileId: 'p2', name: 'Old' }, true);
     a.edit('dose_logs', 'd1', { profileId: 'p2', status: 'taken' });
     await sync(a, b, false); // cursors move past p2's rows; none of them go yet
     expect(b.get('profiles', 'p2')).toBeUndefined();
 
-    offer(a, b, 'p2', 'Ammu');
+    offer(a, b, 'p2', 'Mother');
     const [, rb] = await sync(a, b, false);
-    expect(rb.events).toEqual([{ kind: 'offered', profileId: 'p2', name: 'Ammu' }]);
+    expect(rb.events).toEqual([{ kind: 'offered', profileId: 'p2', name: 'Mother' }]);
     expect(row(b, a, 'p2')?.state).toBe('offer_in');
     expect(b.get('profiles', 'p2')).toBeUndefined();
 
@@ -322,7 +322,7 @@ describe('per-profile sharing', () => {
     expect(ra.events).toEqual([{ kind: 'accepted', profileId: 'p2' }]);
     expect(rb2.sharesChanged).toBe(true);
     await sync(a, b, false); // the backfill session
-    expect(b.get('profiles', 'p2')?.name).toBe('Ammu');
+    expect(b.get('profiles', 'p2')?.name).toBe('Mother');
     expect(b.get('medicines', 'old')?.deletedAt).not.toBeNull();
     expect(b.get('dose_logs', 'd1')).toBeDefined();
     expect(row(a, b, 'p2')).toMatchObject({ state: 'active', backfillDone: true, notify: null });
@@ -337,12 +337,12 @@ describe('per-profile sharing', () => {
   it('a declined offer changes nothing on either phone', async () => {
     const a = phone('A');
     const b = phone('B');
-    a.edit('profiles', 'p2', { name: 'Ammu' });
-    offer(a, b, 'p2', 'Ammu');
+    a.edit('profiles', 'p2', { name: 'Mother' });
+    offer(a, b, 'p2', 'Mother');
     await sync(a, b, false);
     b.saveShares(answerOffer(row(b, a, 'p2')!, false, now()));
     const [ra] = await sync(a, b, false);
-    expect(ra.events).toEqual([{ kind: 'declined', profileId: 'p2', name: 'Ammu' }]);
+    expect(ra.events).toEqual([{ kind: 'declined', profileId: 'p2', name: 'Mother' }]);
     expect(a.shares('B')).toEqual([]);
     expect(b.shares('A')).toEqual([]);
     await sync(a, b, false);
@@ -352,7 +352,7 @@ describe('per-profile sharing', () => {
   it('both phones offering the same profile counts as yes', async () => {
     const a = phone('A');
     const b = phone('B');
-    a.edit('profiles', 'p1', { name: 'Abbu' });
+    a.edit('profiles', 'p1', { name: 'Father' });
     offer(a, b, 'p1');
     offer(b, a, 'p1');
     await sync(a, b, false);
@@ -360,14 +360,14 @@ describe('per-profile sharing', () => {
     await sync(a, b, false);
     expect(row(a, b, 'p1')?.state).toBe('active');
     expect(row(b, a, 'p1')?.state).toBe('active');
-    expect(b.get('profiles', 'p1')?.name).toBe('Abbu');
+    expect(b.get('profiles', 'p1')?.name).toBe('Father');
   });
 
   it('unshare and keep: the copy stays, new edits stop', async () => {
     const a = phone('A');
     const b = phone('B');
     shareBoth(a, b, ['p1']);
-    a.edit('profiles', 'p1', { name: 'Abbu' });
+    a.edit('profiles', 'p1', { name: 'Father' });
     await sync(a, b, false);
     a.saveShares(stopLocal(row(a, b, 'p1')));
     const [, rb] = await sync(a, b, false);
@@ -377,16 +377,16 @@ describe('per-profile sharing', () => {
     expect(a.shares('B')).toEqual([]);
     b.saveShares(settleUnshared(row(b, a, 'p1')!));
     advance();
-    a.edit('profiles', 'p1', { name: 'Abbu (new)' });
+    a.edit('profiles', 'p1', { name: 'Father (new)' });
     await sync(a, b, false);
-    expect(b.get('profiles', 'p1')?.name).toBe('Abbu');
+    expect(b.get('profiles', 'p1')?.name).toBe('Father');
   });
 
   it('unshare and remove: gone here only, and back if shared again', async () => {
     const a = phone('A');
     const b = phone('B');
     shareBoth(a, b, ['p1']);
-    a.edit('profiles', 'p1', { name: 'Abbu' });
+    a.edit('profiles', 'p1', { name: 'Father' });
     a.edit('medicines', 'm1', { name: 'Napa' });
     await sync(a, b, false);
     a.saveShares(stopLocal(row(a, b, 'p1')));
@@ -397,7 +397,7 @@ describe('per-profile sharing', () => {
     await sync(a, b, false);
     expect(a.get('medicines', 'm1')?.deletedAt).toBeNull();
 
-    offer(a, b, 'p1', 'Abbu');
+    offer(a, b, 'p1', 'Father');
     await sync(a, b, false);
     b.saveShares(answerOffer(row(b, a, 'p1')!, true, now()));
     await sync(a, b, false);
@@ -412,11 +412,11 @@ describe('per-profile sharing', () => {
     const c = phone('C');
     shareBoth(a, b, ['p1']);
     shareBoth(b, c, ['p1']);
-    a.edit('profiles', 'p1', { name: 'Abbu' });
-    a.edit('profiles', 'p2', { name: 'Ammu' });
+    a.edit('profiles', 'p1', { name: 'Father' });
+    a.edit('profiles', 'p2', { name: 'Mother' });
     await sync(a, b, false);
     await sync(b, c, false);
-    expect(c.get('profiles', 'p1')?.name).toBe('Abbu');
+    expect(c.get('profiles', 'p1')?.name).toBe('Father');
     expect(c.get('profiles', 'p2')).toBeUndefined();
     advance();
     c.edit('dose_logs', 'd1', { profileId: 'p1', status: 'taken' });

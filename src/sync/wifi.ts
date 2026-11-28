@@ -26,10 +26,12 @@ import {
   runPairing,
   type PairCrypto,
   type PairMethod,
+  type SharedProfile,
   type PairOutcome,
 } from './pairing';
 import { deleteSecret, loadSecrets, saveSecret, secretFor } from './secrets';
 import { runSession, SyncError, type SessionResult } from './session';
+import type { ShareRow } from './sharing';
 import { createSqliteStore, readShares, saveShareChange } from './sqlite-store';
 import type { LineConnection } from './types';
 
@@ -93,12 +95,18 @@ function setHostingState(next: Partial<HostingState> | null) {
   }));
 }
 
-function askToAllow(peerName: string): Promise<boolean> {
+function askToAllow(
+  peerName: string,
+  theirShares: SharedProfile[],
+  myShares: SharedProfile[],
+): Promise<boolean> {
   return new Promise((resolve) => {
     useSyncStore.getState().confirm?.resolve(false);
     useSyncStore.setState({
       confirm: {
         peerName,
+        theirShares,
+        myShares,
         resolve: (allowed) => {
           useSyncStore.setState({ confirm: null });
           resolve(allowed);
@@ -365,6 +373,26 @@ function acceptSync(conn: LineConnection, first: string, host: string) {
 
 async function completePairing(outcome: PairOutcome, endpoint?: { host: string; port: number }) {
   await saveSecret(outcome.peerId, outcome.secret);
+  // Both people allowed with both lists on screen, so these shares start right away.
+  const now = Date.now();
+  const row = (p: SharedProfile, direction: 'in' | 'out'): ShareRow => ({
+    profileId: p.id,
+    peerId: outcome.peerId,
+    state: 'active',
+    direction,
+    profileName: p.name,
+    notify: null,
+    sharedAt: now,
+    backfillDone: false,
+  });
+  saveShareChange({
+    upsert: [
+      ...outcome.myShares.map((p) => row(p, 'out')),
+      ...outcome.theirShares.map((p) => row(p, 'in')),
+    ],
+    remove: [],
+    events: [],
+  });
   const seen = found.get(outcome.peerId);
   savePeer({
     deviceId: outcome.peerId,
@@ -415,6 +443,7 @@ async function hostPairing(conn: LineConnection) {
       nonce: randomHex(16),
       crypto: pairCrypto,
       keys: { qr: h.token, code: codeKey(h.code) },
+      share: useSyncStore.getState().pairShare,
       confirm: askToAllow,
     });
     await completePairing(outcome);
@@ -437,6 +466,8 @@ export type PairResult = { ok: true; name: string } | { ok: false; message: stri
 function pairMessage(error: unknown): string {
   if (!(error instanceof PairError)) return strings.sync.notFound;
   switch (error.reason) {
+    case 'nothing-shared':
+      return strings.sync.nothingShared;
     case 'wrong-code':
       return strings.sync.wrongCode;
     case 'declined':
@@ -462,6 +493,7 @@ async function pairAsGuest(
     crypto: pairCrypto,
     method,
     key,
+    share: useSyncStore.getState().pairShare,
     confirm: askToAllow,
   });
   await completePairing(outcome, { host, port: peerPort });
