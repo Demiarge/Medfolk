@@ -1,0 +1,10 @@
+node_modules
+android
+ios
+.expo
+dist
+coverage
+src/db/migrations
+# docs and design files
+*.md
+*.html
