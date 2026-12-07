@@ -345,6 +345,7 @@ export const peers = sqliteTable('peers', {
   pairedAt: integer('paired_at').notNull(),
   lastSyncAt: integer('last_sync_at'),
   lastSyncChanges: integer('last_sync_changes'),
+  lastSyncVia: text('last_sync_via', { enum: ['wifi', 'internet'] }),
 });
 
 // Which profiles sync with which paired phone. Local only, never backed up.
@@ -370,4 +371,10 @@ export const syncState = sqliteTable('sync_state', {
   peerId: text('peer_id').primaryKey(),
   receivedSeq: integer('received_seq').notNull().default(0), // peer's local_seq merged so far
   sentSeq: integer('sent_seq').notNull().default(0), // our local_seq the peer has acked
+});
+
+// Internet sync through the relay, per paired phone: RelayPeerState (src/sync/relay.ts) as JSON.
+export const relayPeers = sqliteTable('relay_peers', {
+  peerId: text('peer_id').primaryKey(),
+  state: text('state').notNull(),
 });

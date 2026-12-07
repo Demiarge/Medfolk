@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 
+import type { RelayErrorKind } from '@/sync/relay';
+
 export type HostingState = { qr: string | null; code: string; note: 'codeChanged' | null };
 
 export type SharedProfileItem = { id: string; name: string };
@@ -10,6 +12,9 @@ export type PairConfirm = {
   myShares: SharedProfileItem[];
   resolve: (allowed: boolean) => void;
 };
+
+/** The internet sync server as last seen; 'checking' while its address is being tried. */
+export type RelayStatus = 'off' | 'checking' | 'ok' | RelayErrorKind;
 
 type SyncState = {
   /** Paired phones seen on this Wi-Fi right now. */
@@ -22,6 +27,9 @@ type SyncState = {
   lastPaired: { peerId: string; name: string; at: number } | null;
   /** Profiles this phone offers in the pairing it is about to do. */
   pairShare: SharedProfileItem[];
+  relay: { status: RelayStatus; at: number | null; expiryDays: number | null };
+  /** Peers with an internet round running. */
+  relayBusy: Record<string, true>;
 };
 
 export const useSyncStore = create<SyncState>(() => ({
@@ -31,6 +39,8 @@ export const useSyncStore = create<SyncState>(() => ({
   confirm: null,
   lastPaired: null,
   pairShare: [],
+  relay: { status: 'off', at: null, expiryDays: null },
+  relayBusy: {},
 }));
 
 export function setNearby(peerId: string, on: boolean) {
@@ -52,4 +62,14 @@ export function setSyncing(peerId: string, on: boolean) {
   });
 }
 
-export const useIsSyncing = () => useSyncStore((s) => Object.keys(s.syncing).length > 0);
+export function setRelayBusy(peerId: string, on: boolean) {
+  useSyncStore.setState((s) => {
+    const relayBusy = { ...s.relayBusy };
+    if (on) relayBusy[peerId] = true;
+    else delete relayBusy[peerId];
+    return { relayBusy };
+  });
+}
+
+export const useIsSyncing = () =>
+  useSyncStore((s) => Object.keys(s.syncing).length > 0 || Object.keys(s.relayBusy).length > 0);

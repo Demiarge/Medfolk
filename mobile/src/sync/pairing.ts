@@ -10,7 +10,7 @@ import type { LineConnection } from './types';
 //   guest -> host   pairStart { method, commit }
 //   host  -> guest  pair      { id, name, nonce, pub, proof }
 //   guest -> host   pair      { ... }            (must match the commit)
-//   both            pairShares { profiles }      (once the other side is verified)
+//   both            pairShares { profiles, relay? }  (once the other side is verified)
 //   both            pairAccept | pairReject      (after each person taps Allow)
 
 export type PairMethod = 'qr' | 'code';
@@ -152,6 +152,8 @@ export type PairOutcome = {
   /** Profiles this phone shares with the peer, and the ones the peer shares here. */
   myShares: SharedProfile[];
   theirShares: SharedProfile[];
+  /** The peer's internet sync server, '' if none. */
+  peerRelay: string;
 };
 
 const PAIR_TIMEOUT_MS = 90_000;
@@ -163,6 +165,8 @@ type Common = {
   crypto: PairCrypto;
   /** Profiles this phone shares; at least one phone must share something. */
   share: SharedProfile[];
+  /** This phone's internet sync server, if any; passed on like the profile list. */
+  relay?: string;
   /** Shows "Allow <name> to sync with this phone?" with both lists; true for Allow. */
   confirm: (
     peerName: string,
@@ -188,6 +192,7 @@ export function runPairing(options: HostOptions | GuestOptions): Promise<PairOut
     let mine: boolean | null = null;
     let theirs: boolean | null = null;
     let theirShares: SharedProfile[] | null = null;
+    let theirRelay = '';
     let asked = false;
     let done = false;
 
@@ -226,6 +231,7 @@ export function runPairing(options: HostOptions | GuestOptions): Promise<PairOut
         secret: deriveSecret(hmac, shared, key, nonce, peer.nonce),
         myShares: options.share,
         theirShares: theirShares ?? [],
+        peerRelay: theirRelay,
       });
     };
 
@@ -243,7 +249,13 @@ export function runPairing(options: HostOptions | GuestOptions): Promise<PairOut
 
     // Profile names go only to a phone that has proven it knows the code.
     const sendShares = () =>
-      conn.send(JSON.stringify({ type: 'pairShares', profiles: options.share }));
+      conn.send(
+        JSON.stringify({
+          type: 'pairShares',
+          profiles: options.share,
+          ...(options.relay ? { relay: options.relay } : {}),
+        }),
+      );
 
     const verified = (msg: PairHello, k: string) =>
       msg.id !== me.id && proofFor(hmac, k, msg) === msg.proof;
@@ -290,6 +302,8 @@ export function runPairing(options: HostOptions | GuestOptions): Promise<PairOut
         const profiles = (msg as { profiles?: unknown }).profiles;
         if (!peer || theirShares != null || !isSharedList(profiles)) return fail('protocol');
         theirShares = profiles;
+        const relay = (msg as { relay?: unknown }).relay;
+        if (typeof relay === 'string' && relay.length <= 300) theirRelay = relay;
         void ask();
         return;
       }

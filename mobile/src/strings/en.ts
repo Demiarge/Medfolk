@@ -436,11 +436,67 @@ export const en = {
     unpaired: (name: string) => `Unpaired ${name}`,
     limitsTitle: 'How sync works',
     limits: [
-      'Both phones must be on the same Wi-Fi.',
-      'Medfolk must be open on both phones.',
+      'On Wi-Fi, both phones must be on the same Wi-Fi with Medfolk open.',
       'Guest or public Wi-Fi often blocks phones from seeing each other. Home Wi-Fi works best.',
-      'Nothing goes to the internet. Phones talk to each other directly.',
+      'Without a sync server, nothing goes to the internet. Phones talk to each other directly.',
+      'With a sync server, phones also sync over the internet each time Medfolk is opened, even if they are never on at the same time.',
     ],
+    lastSyncedVia: (when: string, via: 'wifi' | 'internet') =>
+      `Last synced ${when} · ${via === 'wifi' ? 'Wi-Fi' : 'internet'}`,
+    peerSilent: (days: number) =>
+      `Hasn’t checked the sync server for ${days} ${plural(days, 'day', 'days')}`,
+    peerOtherVersion: 'Different Medfolk version. Update both phones.',
+    // internet sync
+    internetTitle: 'Sync over the internet',
+    internetOff: 'Off · Wi-Fi only',
+    internetOn: (host: string) => `On · ${host}`,
+    serverTitle: 'Sync server',
+    serverIntro:
+      'Paired phones that use the same sync server also sync over the internet. Someone in the family has to run the server; the guide is in the Medfolk project on GitHub.',
+    serverField: 'Server address',
+    serverPlaceholder: 'https://',
+    serverHelper: 'Leave empty to sync only on Wi-Fi.',
+    serverSave: 'Save and check',
+    serverCheck: 'Check again',
+    serverRemove: 'Stop using a server',
+    serverSaved: 'Sync server saved',
+    serverRemoved: 'Syncing on Wi-Fi only',
+    serverBadFormat: 'This isn’t a web address. It should look like https://medfolk.example.org',
+    serverNeedsHttps: 'The address must start with https://',
+    serverStatus: {
+      off: 'Not set',
+      checking: 'Checking…',
+      ok: 'Server answers',
+      offline: 'No answer',
+      full: 'Server is full',
+      notRelay: 'Not a Medfolk sync server',
+      server: 'Server problem',
+      tooBig: 'Server problem',
+    },
+    serverRetry: 'Medfolk tries again by itself.',
+    serverChecked: (when: string) => `Last checked ${when}`,
+    serverKeeps: (days: number) =>
+      `Messages for a phone that is off wait ${days} ${plural(days, 'day', 'days')} on the server.`,
+    serverSeesTitle: 'What the server can see',
+    serverSees: [
+      'Only locked (encrypted) messages between your paired phones. It can’t open them: no names, medicines, photos or files.',
+      'When your phones connect, their internet addresses and roughly how much data moves.',
+      'Messages are deleted once read, or after a few days.',
+    ],
+    syncedInternet: (name: string | null, n: number) =>
+      `${name ? `Synced with ${name} over the internet` : 'Synced over the internet'} · ${n} ${plural(n, 'change', 'changes')}`,
+    checkedInternet: (name: string | null, n: number) =>
+      n > 0
+        ? `${name ? `Synced with ${name} over the internet` : 'Synced over the internet'} · ${n} ${plural(n, 'change', 'changes')}`
+        : 'Checked the sync server · nothing new',
+    serverProblem: (kind: 'offline' | 'full' | 'server' | 'tooBig' | 'notRelay') =>
+      kind === 'offline'
+        ? 'Couldn’t reach the sync server. Check the internet connection.'
+        : kind === 'full'
+          ? 'The sync server is full. Medfolk will try again later.'
+          : kind === 'notRelay'
+            ? 'The sync server address isn’t a Medfolk server. Check it in Settings → Sync.'
+            : 'The sync server had a problem. Medfolk will try again later.',
     synced: (name: string, n: number, skipped = 0) =>
       (n === 0
         ? `Synced with ${name} · up to date`

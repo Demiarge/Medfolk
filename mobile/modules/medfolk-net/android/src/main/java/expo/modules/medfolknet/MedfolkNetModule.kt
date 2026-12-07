@@ -13,20 +13,28 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.BufferedReader
 import java.io.BufferedWriter
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
+import java.io.RandomAccessFile
+import java.net.HttpURLConnection
 import java.net.Inet4Address
 import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.DataFormatException
+import java.util.zip.Deflater
+import java.util.zip.Inflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -34,17 +42,23 @@ import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.PrivateKey
+import java.security.SecureRandom
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
+import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
 import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-// Line-framed TCP (one JSON message per line), NSD advertise/discover, HMAC and zip.
-// Kept small on purpose: all protocol logic lives in TypeScript.
+// Line-framed TCP (one JSON message per line), NSD advertise/discover, HMAC, zip and the
+// relay's sealed packets. Kept small on purpose: all protocol logic lives in TypeScript.
+//
+// Relay packet: [1][12-byte nonce][AES-256-GCM ciphertext + 16-byte tag], AAD = [1].
+// Plaintext: [u32 big-endian n][n bytes raw-deflated header JSON][file bytes, as is].
 class MedfolkNetModule : Module() {
   private val context: Context
     get() = appContext.reactContext ?: throw IllegalStateException("No React context")
@@ -61,6 +75,7 @@ class MedfolkNetModule : Module() {
   private val resolveQueue = ConcurrentLinkedQueue<NsdServiceInfo>()
   @Volatile private var resolving = false
   private val keyPairs = ConcurrentHashMap<Int, PrivateKey>()
+  private val random = SecureRandom()
 
   private inner class Connection(val id: Int, val socket: Socket) {
     private val writer = BufferedWriter(OutputStreamWriter(socket.getOutputStream(), Charsets.UTF_8))
@@ -350,6 +365,74 @@ class MedfolkNetModule : Module() {
       pages
     }
 
+    // Seals header + an optional file slice and POSTs it; resolves with the HTTP answer.
+    AsyncFunction("relayUpload") { url: String, mailbox: String, keyHex: String, header: String,
+                                   filePath: String?, offset: Double, length: Int, promise: Promise ->
+      io.execute {
+        try {
+          val body = if (filePath != null && length > 0) readSlice(path(filePath), offset.toLong(), length) else ByteArray(0)
+          val packet = seal(hexToBytes(keyHex), header.toByteArray(Charsets.UTF_8), body)
+          val conn = relayConnection(url, "POST", mailbox)
+          try {
+            conn.doOutput = true
+            conn.setRequestProperty("content-type", "application/octet-stream")
+            conn.setFixedLengthStreamingMode(packet.size)
+            conn.outputStream.use { it.write(packet) }
+            val status = conn.responseCode
+            promise.resolve(mapOf("status" to status, "body" to responseText(conn, status)))
+          } finally {
+            conn.disconnect()
+          }
+        } catch (e: Exception) {
+          promise.reject("ERR_RELAY", e.message ?: "Network error", e)
+        }
+      }
+    }
+
+    // GETs a packet and opens it. The file part (if any) goes to bodyPath. header is null when
+    // the packet can't be opened (wrong key, damaged or forged).
+    AsyncFunction("relayDownload") { url: String, mailbox: String, keyHex: String, bodyPath: String, promise: Promise ->
+      io.execute {
+        try {
+          val conn = relayConnection(url, "GET", mailbox)
+          val data: ByteArray
+          try {
+            val status = conn.responseCode
+            if (status != 200) {
+              responseText(conn, status)
+              promise.resolve(mapOf("status" to status, "header" to null, "bodyBytes" to 0))
+              return@execute
+            }
+            data = readLimited(conn.inputStream, MAX_PACKET_DOWNLOAD)
+          } finally {
+            conn.disconnect()
+          }
+          val opened = try { unseal(hexToBytes(keyHex), data) } catch (_: Exception) { null }
+          if (opened == null) {
+            promise.resolve(mapOf("status" to 200, "header" to null, "bodyBytes" to 0))
+            return@execute
+          }
+          val bodyBytes = opened.plain.size - opened.bodyStart
+          if (bodyBytes > 0) {
+            val target = File(path(bodyPath))
+            target.parentFile?.mkdirs()
+            FileOutputStream(target).use { it.write(opened.plain, opened.bodyStart, bodyBytes) }
+          }
+          promise.resolve(mapOf("status" to 200, "header" to opened.header, "bodyBytes" to bodyBytes))
+        } catch (e: Exception) {
+          promise.reject("ERR_RELAY", e.message ?: "Network error", e)
+        }
+      }
+    }
+
+    AsyncFunction("joinFiles") { sources: List<String>, destFile: String ->
+      val target = File(path(destFile))
+      target.parentFile?.mkdirs()
+      FileOutputStream(target).use { out ->
+        sources.forEach { source -> FileInputStream(File(path(source))).use { it.copyTo(out) } }
+      }
+    }
+
     OnDestroy {
       try { server?.close() } catch (_: Exception) {}
       connections.values.toList().forEach { it.close() }
@@ -387,6 +470,127 @@ class MedfolkNetModule : Module() {
         resolveNext()
       }
     })
+  }
+
+  private class Opened(val header: String, val bodyStart: Int, val plain: ByteArray)
+
+  private fun seal(key: ByteArray, header: ByteArray, body: ByteArray): ByteArray {
+    val packed = deflate(header)
+    val plain = ByteArray(4 + packed.size + body.size)
+    plain[0] = (packed.size ushr 24).toByte()
+    plain[1] = (packed.size ushr 16).toByte()
+    plain[2] = (packed.size ushr 8).toByte()
+    plain[3] = packed.size.toByte()
+    System.arraycopy(packed, 0, plain, 4, packed.size)
+    System.arraycopy(body, 0, plain, 4 + packed.size, body.size)
+    val nonce = ByteArray(NONCE_BYTES).also { random.nextBytes(it) }
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), GCMParameterSpec(TAG_BITS, nonce))
+    cipher.updateAAD(byteArrayOf(PACKET_VERSION))
+    val sealed = cipher.doFinal(plain)
+    val packet = ByteArray(1 + NONCE_BYTES + sealed.size)
+    packet[0] = PACKET_VERSION
+    System.arraycopy(nonce, 0, packet, 1, NONCE_BYTES)
+    System.arraycopy(sealed, 0, packet, 1 + NONCE_BYTES, sealed.size)
+    return packet
+  }
+
+  private fun unseal(key: ByteArray, packet: ByteArray): Opened? {
+    if (packet.size < 1 + NONCE_BYTES + TAG_BITS / 8 + 4 || packet[0] != PACKET_VERSION) return null
+    val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(
+      Cipher.DECRYPT_MODE,
+      SecretKeySpec(key, "AES"),
+      GCMParameterSpec(TAG_BITS, packet, 1, NONCE_BYTES)
+    )
+    cipher.updateAAD(byteArrayOf(PACKET_VERSION))
+    val plain = cipher.doFinal(packet, 1 + NONCE_BYTES, packet.size - 1 - NONCE_BYTES)
+    val n = ((plain[0].toInt() and 0xff) shl 24) or ((plain[1].toInt() and 0xff) shl 16) or
+      ((plain[2].toInt() and 0xff) shl 8) or (plain[3].toInt() and 0xff)
+    if (n < 0 || 4 + n > plain.size) return null
+    val header = inflate(plain.copyOfRange(4, 4 + n), MAX_HEADER_BYTES).toString(Charsets.UTF_8)
+    return Opened(header, 4 + n, plain)
+  }
+
+  private fun deflate(data: ByteArray): ByteArray {
+    val deflater = Deflater(Deflater.DEFAULT_COMPRESSION, true)
+    try {
+      deflater.setInput(data)
+      deflater.finish()
+      val out = ByteArrayOutputStream(maxOf(64, data.size / 4))
+      val buf = ByteArray(64 * 1024)
+      while (!deflater.finished()) out.write(buf, 0, deflater.deflate(buf))
+      return out.toByteArray()
+    } finally {
+      deflater.end()
+    }
+  }
+
+  // Limited so a bad packet can't blow up into gigabytes.
+  private fun inflate(data: ByteArray, limit: Int): ByteArray {
+    val inflater = Inflater(true)
+    try {
+      // Raw inflate may want one byte past the stream's end.
+      inflater.setInput(data.copyOf(data.size + 1))
+      val out = ByteArrayOutputStream(maxOf(64, data.size * 4))
+      val buf = ByteArray(64 * 1024)
+      while (!inflater.finished()) {
+        val n = inflater.inflate(buf)
+        if (n == 0 && (inflater.needsInput() || inflater.needsDictionary())) {
+          throw DataFormatException("Truncated header")
+        }
+        out.write(buf, 0, n)
+        if (out.size() > limit) throw DataFormatException("Header too big")
+      }
+      return out.toByteArray()
+    } finally {
+      inflater.end()
+    }
+  }
+
+  private fun relayConnection(url: String, method: String, mailbox: String): HttpURLConnection {
+    val conn = URL(url).openConnection() as HttpURLConnection
+    conn.requestMethod = method
+    conn.connectTimeout = 15_000
+    conn.readTimeout = 60_000
+    conn.useCaches = false
+    conn.setRequestProperty("medfolk-mailbox", mailbox)
+    return conn
+  }
+
+  private fun responseText(conn: HttpURLConnection, status: Int): String {
+    val stream = (if (status >= 400) conn.errorStream else conn.inputStream) ?: return ""
+    return String(readLimited(stream, 64 * 1024), Charsets.UTF_8)
+  }
+
+  private fun readLimited(stream: InputStream, limit: Int): ByteArray = stream.use { input ->
+    val out = ByteArrayOutputStream()
+    val buf = ByteArray(64 * 1024)
+    while (true) {
+      val n = input.read(buf)
+      if (n < 0) break
+      out.write(buf, 0, n)
+      if (out.size() > limit) throw IllegalStateException("Response too big")
+    }
+    out.toByteArray()
+  }
+
+  private fun readSlice(file: String, offset: Long, length: Int): ByteArray =
+    RandomAccessFile(file, "r").use { raf ->
+      val size = raf.length()
+      val n = minOf(length.toLong(), maxOf(0L, size - offset)).toInt()
+      val out = ByteArray(n)
+      raf.seek(offset)
+      raf.readFully(out)
+      out
+    }
+
+  private companion object {
+    const val PACKET_VERSION: Byte = 1
+    const val NONCE_BYTES = 12
+    const val TAG_BITS = 128
+    const val MAX_PACKET_DOWNLOAD = 9 * 1024 * 1024
+    const val MAX_HEADER_BYTES = 32 * 1024 * 1024
   }
 
   private fun hexToBytes(hex: String): ByteArray =

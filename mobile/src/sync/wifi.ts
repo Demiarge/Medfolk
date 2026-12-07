@@ -17,6 +17,14 @@ import { showSnackbar } from '@/state/ui-store';
 import { strings } from '@/strings';
 
 import { secureChannel } from './channel';
+import { announceShareEvents } from './feedback';
+import {
+  adoptRelayAddress,
+  relayAddress,
+  requestInternetSync,
+  syncOverInternet,
+  type InternetSummary,
+} from './internet';
 import { connect, lineConnection, Net } from './net';
 import {
   codeKey,
@@ -30,7 +38,7 @@ import {
   type PairOutcome,
 } from './pairing';
 import { deleteSecret, loadSecrets, saveSecret, secretFor } from './secrets';
-import { runSession, SyncError, type SessionResult } from './session';
+import { runSession, SyncError, type HelloExtras, type SessionResult } from './session';
 import type { ShareRow } from './sharing';
 import { createSqliteStore, readShares, saveShareChange } from './sqlite-store';
 import type { LineConnection } from './types';
@@ -43,6 +51,7 @@ const AUTO_SYNC_GAP_MS = 30_000;
 const MAX_WRONG_CODES = 5;
 
 const hmac = (keyHex: string, message: string) => Net.hmacSha256(keyHex, message);
+const hello = (): HelloExtras => ({ relay: relayAddress(), onRelay: adoptRelayAddress });
 const pairCrypto: PairCrypto = {
   hmac,
   keyPair: () => Net.ecdhKeyPair(),
@@ -208,19 +217,13 @@ function onServiceFound(service: {
 type SyncOptions = { quiet?: boolean };
 
 async function finishSession(peerId: string, result: SessionResult, options: SyncOptions) {
-  recordPeerSync(peerId, result.received);
+  recordPeerSync(peerId, result.received, 'wifi');
   if (result.received > 0) {
     void refreshReminders();
     void checkMissedAlerts();
   }
   const name = getPeer(peerId)?.name ?? '';
-  for (const e of result.events) {
-    if (e.kind === 'accepted') showSnackbar(strings.share.acceptedBy(name));
-    if (e.kind === 'declined') showSnackbar(strings.share.declinedBy(name, e.name));
-    if (e.kind === 'unshared' && !e.askKeepOrRemove) {
-      showSnackbar(strings.share.stoppedBy(name, e.name));
-    }
-  }
+  announceShareEvents(name, result.events);
   if (result.ignored > 0 && __DEV__) {
     console.warn(`sync: ${name} sent ${result.ignored} rows of profiles not shared with it`);
   }
@@ -235,6 +238,7 @@ async function finishSession(peerId: string, result: SessionResult, options: Syn
 export function requestSync(peerId: string) {
   lastAttempt.delete(peerId);
   void syncWith(peerId, { quiet: true });
+  requestInternetSync();
 }
 
 function reportFailure(peerId: string, error: unknown, options: SyncOptions) {
@@ -267,7 +271,31 @@ async function track<T>(peerId: string, direction: 'out' | 'in', run: () => Prom
 /** Whether `token` still owns the peer's session (it may have been replaced). */
 const owns = (peerId: string, token: object | undefined) => sessions.get(peerId)?.token === token;
 
+function internetMessage(net: InternetSummary, name: string | null): string {
+  if (net.error) return strings.sync.serverProblem(net.error);
+  if (name != null && net.mismatch.length) return strings.sync.versionMismatch(name);
+  return strings.sync.checkedInternet(name, net.received);
+}
+
+/** Wi-Fi, and the internet when a server is set. Quiet calls only do Wi-Fi. */
 export async function syncWith(peerId: string, options: SyncOptions = {}): Promise<boolean> {
+  if (options.quiet || !relayAddress()) return syncWifi(peerId, options);
+  const name = getPeer(peerId)?.name ?? '';
+  const [wifiOk, net] = await Promise.all([
+    syncWifi(peerId, { quiet: true }),
+    syncOverInternet({ quiet: true, peerIds: [peerId] }),
+  ]);
+  if (wifiOk) {
+    showSnackbar(strings.sync.synced(name, getPeer(peerId)?.lastSyncChanges ?? 0));
+  } else if (net) {
+    showSnackbar(internetMessage(net, name));
+  } else {
+    showSnackbar(strings.sync.notReachable(name));
+  }
+  return wifiOk || (net != null && !net.error);
+}
+
+async function syncWifi(peerId: string, options: SyncOptions): Promise<boolean> {
   if (!running || !me || sessions.has(peerId)) return false;
   const peer = getPeer(peerId);
   const secret = secretFor(peerId);
@@ -287,7 +315,7 @@ export async function syncWith(peerId: string, options: SyncOptions = {}): Promi
       token = sessions.get(peerId)?.token;
       const conn = await connect(host, peerPort);
       const channel = secureChannel(conn, { me: self.id, peerId, secretFor, hmac });
-      return runSession(createSqliteStore(), channel, peerId);
+      return runSession(createSqliteStore(), channel, peerId, Date.now, hello());
     });
     await finishSession(peerId, result, options);
     return true;
@@ -307,9 +335,13 @@ export async function syncAll(options: SyncOptions = {}): Promise<number> {
     if (!options.quiet) showSnackbar(strings.sync.noPeers);
     return 0;
   }
-  const results = await Promise.all(peers.map((p) => syncWith(p.deviceId, { quiet: true })));
+  const internet = options.quiet ? null : syncOverInternet({ quiet: true });
+  const results = await Promise.all(peers.map((p) => syncWifi(p.deviceId, { quiet: true })));
+  const net = await internet;
   const ok = results.filter(Boolean).length;
-  if (!options.quiet && ok === 0) showSnackbar(strings.sync.nothingNearby);
+  if (!options.quiet && ok === 0) {
+    showSnackbar(net ? internetMessage(net, null) : strings.sync.nothingNearby);
+  }
   if (!options.quiet && ok > 0 && peers.length > 0) {
     // Per-peer snackbars were quiet; show the last one now.
     const synced = peers.filter((_, i) => results[i]);
@@ -358,7 +390,7 @@ function acceptSync(conn: LineConnection, first: string, host: string) {
   const self = me;
   track(peerId, 'in', () => {
     const channel = secureChannel(conn, { me: self.id, peerId, secretFor, hmac });
-    return runSession(createSqliteStore(), channel, peerId);
+    return runSession(createSqliteStore(), channel, peerId, Date.now, hello());
   }).then(
     (result) => {
       const peer = getPeer(peerId);
@@ -403,6 +435,7 @@ async function completePairing(outcome: PairOutcome, endpoint?: { host: string; 
   useSyncStore.setState({
     lastPaired: { peerId: outcome.peerId, name: outcome.peerName, at: Date.now() },
   });
+  if (outcome.peerRelay) adoptRelayAddress(outcome.peerRelay);
 }
 
 /** Shows this phone's code. Returns false if Wi-Fi isn't up. */
@@ -444,6 +477,7 @@ async function hostPairing(conn: LineConnection) {
       crypto: pairCrypto,
       keys: { qr: h.token, code: codeKey(h.code) },
       share: useSyncStore.getState().pairShare,
+      relay: relayAddress(),
       confirm: askToAllow,
     });
     await completePairing(outcome);
@@ -494,6 +528,7 @@ async function pairAsGuest(
     method,
     key,
     share: useSyncStore.getState().pairShare,
+    relay: relayAddress(),
     confirm: askToAllow,
   });
   await completePairing(outcome, { host, port: peerPort });

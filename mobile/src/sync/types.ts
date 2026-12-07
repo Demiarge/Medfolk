@@ -46,7 +46,7 @@ export interface SyncStore {
 }
 
 export type Message =
-  | { type: 'hello'; deviceId: string; schema: number; after: number }
+  | { type: 'hello'; deviceId: string; schema: number; after: number; relay?: string }
   | { type: 'control'; items: ControlItem[] }
   | { type: 'changes'; rows: WireRow[]; lastSeq: number; done: boolean }
   | { type: 'ack'; seq: number }

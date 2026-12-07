@@ -28,6 +28,7 @@ import {
   visitData,
 } from '@/features/reminders';
 import { bootstrap, refreshOutside } from '@/startup/bootstrap';
+import { startInternetSync, stopInternetSync } from '@/sync/internet';
 import { startWifiSync, stopWifiSync } from '@/sync/wifi';
 import { AppThemeProvider } from '@/theme/AppThemeProvider';
 
@@ -82,12 +83,15 @@ function useReminderEvents(ready: boolean) {
       onReminderResponse(r, router),
     );
     void startWifiSync();
+    startInternetSync();
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
         refreshOutside();
         void startWifiSync();
+        startInternetSync();
       } else if (state === 'background') {
         stopWifiSync();
+        stopInternetSync();
       }
     });
     return () => {

@@ -2,7 +2,7 @@ import { asc, eq } from 'drizzle-orm';
 
 import { db } from '../client';
 import { useDbQuery } from '../live';
-import { peers, syncState } from '../schema';
+import { peers, relayPeers, syncState } from '../schema';
 
 export type Peer = typeof peers.$inferSelect;
 
@@ -41,9 +41,9 @@ export function updatePeerEndpoint(deviceId: string, host: string, port: number,
     .run();
 }
 
-export function recordPeerSync(deviceId: string, changes: number) {
+export function recordPeerSync(deviceId: string, changes: number, via: 'wifi' | 'internet') {
   db.update(peers)
-    .set({ lastSyncAt: Date.now(), lastSyncChanges: changes })
+    .set({ lastSyncAt: Date.now(), lastSyncChanges: changes, lastSyncVia: via })
     .where(eq(peers.deviceId, deviceId))
     .run();
 }
@@ -53,5 +53,6 @@ export function removePeer(deviceId: string) {
   db.transaction((tx) => {
     tx.delete(peers).where(eq(peers.deviceId, deviceId)).run();
     tx.delete(syncState).where(eq(syncState.peerId, deviceId)).run();
+    tx.delete(relayPeers).where(eq(relayPeers.peerId, deviceId)).run();
   });
 }

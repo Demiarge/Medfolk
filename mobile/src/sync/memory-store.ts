@@ -11,7 +11,8 @@ import {
   type ShareChange,
   type ShareRow,
 } from './sharing';
-import type { ChangeBatch, SyncStore, WireRow } from './types';
+import { afterRestore, type RelayPeerState, type RelayStore } from './relay';
+import type { ChangeBatch, WireRow } from './types';
 
 type Stored = { t: SyncedTableName; row: WireRow['r']; seq: number };
 
@@ -19,7 +20,7 @@ type Stored = { t: SyncedTableName; row: WireRow['r']; seq: number };
  * A whole phone's synced data in memory, for tests. Rows other than profiles and
  * pharmacies default to profile 'p1' when a test doesn't say.
  */
-export class MemoryStore implements SyncStore {
+export class MemoryStore implements RelayStore {
   private rows = new Map<string, Stored>();
   private seq = 0;
   private clock: Hlc = HLC_ZERO;
@@ -27,6 +28,8 @@ export class MemoryStore implements SyncStore {
   private sentTo = new Map<string, number>();
   shareRows: ShareRow[] = [];
   readonly files = new Map<string, string>();
+  private relay = new Map<string, string>();
+  private chunks = new Map<string, string[]>();
 
   constructor(
     readonly deviceId: string,
@@ -169,5 +172,43 @@ export class MemoryStore implements SyncStore {
     if (!row || this.hash(base64) !== row.sha256) return false;
     this.files.set(id, base64);
     return true;
+  }
+
+  relayState(peerId: string): RelayPeerState | null {
+    const saved = this.relay.get(peerId);
+    return saved ? (JSON.parse(saved) as RelayPeerState) : null;
+  }
+
+  saveRelayState(peerId: string, state: RelayPeerState) {
+    this.relay.set(peerId, JSON.stringify(state));
+  }
+
+  /** Like a restore: cursors cleared, so everything is pulled again. */
+  clearCursors() {
+    this.received.clear();
+    this.sentTo.clear();
+    for (const [peerId, saved] of this.relay) {
+      this.relay.set(peerId, JSON.stringify(afterRestore(JSON.parse(saved) as RelayPeerState)));
+    }
+  }
+
+  fileSource(peerId: string, id: string) {
+    const row = this.get('photos', id);
+    const data = this.files.get(id);
+    if (!row || data == null || !this.filter(peerId).active.has(row.profileId as string)) {
+      return null;
+    }
+    return { ref: id, size: data.length };
+  }
+
+  async saveFileChunk(id: string, index: number, total: number, body: string) {
+    const parts = this.chunks.get(id) ?? [];
+    parts[index] = body;
+    this.chunks.set(id, parts);
+    for (let i = 0; i < total; i++) if (parts[i] == null) return 'partial' as const;
+    this.chunks.delete(id);
+    return (await this.writePhoto(id, parts.slice(0, total).join('')))
+      ? ('done' as const)
+      : ('bad' as const);
   }
 }

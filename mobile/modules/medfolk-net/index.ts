@@ -43,6 +43,31 @@ declare class MedfolkNetModule extends NativeModule<Events> {
   widgetCount(): number;
   zipDirectory(sourceDir: string, destFile: string): Promise<void>;
   unzip(sourceFile: string, destDir: string): Promise<void>;
+  /**
+   * Seals the header JSON (compressed) and an optional file slice with AES-256-GCM and
+   * POSTs it to a relay. Rejects only when the request itself fails.
+   */
+  relayUpload(
+    url: string,
+    mailbox: string,
+    keyHex: string,
+    header: string,
+    filePath: string | null,
+    offset: number,
+    length: number,
+  ): Promise<{ status: number; body: string }>;
+  /**
+   * GETs and opens a relay packet; its file part goes to bodyPath. header is null when
+   * the status isn't 200 or the packet can't be opened.
+   */
+  relayDownload(
+    url: string,
+    mailbox: string,
+    keyHex: string,
+    bodyPath: string,
+  ): Promise<{ status: number; header: string | null; bodyBytes: number }>;
+  /** Writes the sources one after another into destFile. */
+  joinFiles(sources: string[], destFile: string): Promise<void>;
   /** Renders each page of a PDF to a JPEG in destDir. */
   renderPdf(
     sourceFile: string,

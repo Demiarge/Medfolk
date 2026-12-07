@@ -1,4 +1,4 @@
-import { getTableColumns } from 'drizzle-orm';
+import { eq, getTableColumns } from 'drizzle-orm';
 import * as DocumentPicker from 'expo-document-picker';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
@@ -9,6 +9,7 @@ import {
   appSettings,
   profileDevicePrefs,
   SYNCED_TABLES,
+  relayPeers,
   syncState,
   type SyncedTableName,
 } from '@/db/schema';
@@ -26,6 +27,7 @@ import {
 import { todayLocal } from '@/domain/dates';
 import { useSettingsStore } from '@/state/settings-store';
 import { Net } from '@/sync/net';
+import { afterRestore, type RelayPeerState } from '@/sync/relay';
 import { SYNC_SCHEMA_VERSION } from '@/sync/types';
 
 import { photosDirectory } from './photos';
@@ -165,6 +167,14 @@ export async function restoreBackup(picked: Extract<PickedBackup, { ok: true }>)
     }
     // Peers' copies may hold rows the backup doesn't; pull everything again next sync.
     w.tx.delete(syncState).run();
+    for (const row of w.tx.select().from(relayPeers).all()) {
+      const state = afterRestore(JSON.parse(row.state) as RelayPeerState);
+      w.tx
+        .update(relayPeers)
+        .set({ state: JSON.stringify(state) })
+        .where(eq(relayPeers.peerId, row.peerId))
+        .run();
+    }
     let max = '';
     for (const name of TABLE_NAMES) {
       for (const r of backup.tables[name] ?? [])

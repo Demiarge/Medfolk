@@ -20,6 +20,7 @@ const LOCAL_ONLY = [
   'peers',
   'sync_state',
   'profile_shares',
+  'relay_peers',
 ];
 
 function loadSqlite(): SqliteModule | undefined {

@@ -29,6 +29,8 @@ type TextFieldProps = {
    * that is still animating in, e.g. the lock screen.
    */
   focusAfterMs?: number;
+  /** For addresses and codes: no capitals or autocorrect. */
+  plain?: boolean;
 };
 
 export function TextField({
@@ -48,6 +50,7 @@ export function TextField({
   maxLength,
   onSubmitEditing,
   focusAfterMs,
+  plain,
 }: TextFieldProps) {
   const theme = useAppTheme();
   const input = useRef<{ focus(): void } | null>(null);
@@ -71,6 +74,8 @@ export function TextField({
         onSubmitEditing={onSubmitEditing}
         placeholder={placeholder}
         keyboardType={keyboardType}
+        autoCapitalize={plain ? 'none' : undefined}
+        autoCorrect={plain ? false : undefined}
         multiline={multiline}
         autoFocus={autoFocus}
         error={!!error}

@@ -46,6 +46,7 @@ function pairUp(opts: {
   guestConfirm?: (peer: string, theirs: SharedProfile[], mine: SharedProfile[]) => Promise<boolean>;
   hostShare?: SharedProfile[];
   guestShare?: SharedProfile[];
+  hostRelay?: string;
 }) {
   const [h, g] = wire();
   const hostCrypto = fakeCrypto();
@@ -58,6 +59,7 @@ function pairUp(opts: {
     crypto: hostCrypto,
     keys: opts.hostKeys ?? { qr: TOKEN, code: codeKey('123456') },
     share: opts.hostShare ?? [{ id: 'p1', name: 'Father' }],
+    relay: opts.hostRelay,
     confirm: opts.hostConfirm ?? yes,
   });
   const guest = runPairing({
@@ -177,6 +179,13 @@ describe('pairing', () => {
     expect(a.myShares).toEqual([{ id: 'p1', name: 'Father' }]);
     expect(a.theirShares).toEqual([{ id: 'p9', name: 'Alex' }]);
     expect(b.theirShares).toEqual([{ id: 'p1', name: 'Father' }]);
+  });
+
+  it('passes on the internet sync server, if one is set', async () => {
+    const { host, guest } = pairUp({ hostRelay: 'https://relay.example.org' });
+    const [a, b] = await Promise.all([host, guest]);
+    expect(b.peerRelay).toBe('https://relay.example.org');
+    expect(a.peerRelay).toBe('');
   });
 
   it('refuses to pair when neither phone shares a profile', async () => {

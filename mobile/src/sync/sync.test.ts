@@ -191,6 +191,29 @@ describe('sync session', () => {
   });
 });
 
+describe('hello extras', () => {
+  it('passes the sync server address both ways', async () => {
+    const a = phone('A');
+    const b = phone('B');
+    shareBoth(a, b, ['p1']);
+    const [cx, cy] = wire();
+    const secrets = () => SECRET;
+    const chA = secureChannel(cx, { me: 'A', peerId: 'B', secretFor: secrets, hmac });
+    const chB = secureChannel(cy, { me: 'B', peerId: 'A', secretFor: secrets, hmac });
+    const heardByB: string[] = [];
+    const heardByA: string[] = [];
+    await Promise.all([
+      runSession(a, chA, 'B', now, {
+        relay: 'https://relay.example.org',
+        onRelay: (r) => heardByA.push(r),
+      }),
+      runSession(b, chB, 'A', now, { onRelay: (r) => heardByB.push(r) }),
+    ]);
+    expect(heardByB).toEqual(['https://relay.example.org']);
+    expect(heardByA).toEqual([]);
+  });
+});
+
 describe('secure channel', () => {
   it('drops messages signed with the wrong secret', async () => {
     const [cx, cy] = wire();

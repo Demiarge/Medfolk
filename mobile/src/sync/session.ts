@@ -30,6 +30,9 @@ export type SessionResult = {
   sharesChanged: boolean;
 };
 
+/** The internet sync server address travels in the hello; older phones ignore it. */
+export type HelloExtras = { relay?: string; onRelay?: (address: string) => void };
+
 export class SyncError extends Error {
   constructor(readonly reason: 'schema' | 'timeout' | 'closed' | 'protocol' | 'peer') {
     super(`Sync failed: ${reason}`);
@@ -45,6 +48,7 @@ export function runSession(
   channel: Channel,
   peerId: string,
   now: () => number = Date.now,
+  extras: HelloExtras = {},
 ): Promise<SessionResult> {
   return new Promise((resolve, reject) => {
     let received = 0;
@@ -173,6 +177,7 @@ export function runSession(
             channel.send({ type: 'error', reason: 'schema' });
             return finish(new SyncError('schema'));
           }
+          if (typeof msg.relay === 'string' && msg.relay) extras.onRelay?.(msg.relay);
           sendChanges(msg.after);
           return;
         case 'control': {
@@ -260,6 +265,7 @@ export function runSession(
       deviceId: store.deviceId,
       schema: SYNC_SCHEMA_VERSION,
       after: store.receivedSeq(peerId),
+      ...(extras.relay ? { relay: extras.relay } : {}),
     });
     if (controlSent.length) channel.send({ type: 'control', items: controlSent });
   });

@@ -1,20 +1,23 @@
 import { and, asc, eq, getTableColumns, gt, isNull, lte } from 'drizzle-orm';
-import { File } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 
 import { db } from '@/db/client';
 import {
   photos,
   priceEntries,
   profileShares,
+  relayPeers,
   SYNCED_TABLES,
   syncState,
   type SyncedTableName,
 } from '@/db/schema';
 import { dedupeReceivedProfile } from '@/db/repos/profiles';
-import { currentDeviceId, notifyDataWritten, write } from '@/db/write';
+import { currentDeviceId, notifyDataWritten, whileMerging, write } from '@/db/write';
 import { photoFile, photosDirectory } from '@/features/photos';
 
 import { maxUpdatedAt, shouldApply } from './merge';
+import { Net } from './net';
+import type { RelayPeerState, RelayStore } from './relay';
 import {
   activeProfiles,
   allowedPharmacies,
@@ -22,7 +25,7 @@ import {
   type ShareChange,
   type ShareRow,
 } from './sharing';
-import type { ChangeBatch, SyncStore, WireRow } from './types';
+import type { ChangeBatch, WireRow } from './types';
 
 type AnyTable = (typeof SYNCED_TABLES)[SyncedTableName];
 type Scanned = { t: SyncedTableName; row: Record<string, unknown>; seq: number };
@@ -105,7 +108,88 @@ function batch(
   };
 }
 
-export function createSqliteStore(): SyncStore {
+/** Chunks of files arriving through the relay, until the last one is in. */
+export function relayPartsDirectory(): Directory {
+  const dir = new Directory(Paths.document, 'relay-parts');
+  if (!dir.exists) dir.create({ intermediates: true });
+  return dir;
+}
+
+function readSentSeq(peerId: string): number {
+  return db.select().from(syncState).where(eq(syncState.peerId, peerId)).get()?.sentSeq ?? 0;
+}
+
+export function readRelayState(peerId: string): RelayPeerState | null {
+  const row = db.select().from(relayPeers).where(eq(relayPeers.peerId, peerId)).get();
+  if (!row) return null;
+  try {
+    return JSON.parse(row.state) as RelayPeerState;
+  } catch {
+    return null;
+  }
+}
+
+function applyRows(peerId: string, rows: WireRow[]): { applied: number; ignored: number } {
+  const active = activeProfiles(readShares(peerId));
+  let ignored = 0;
+  const allowed = rows.filter((row) => {
+    const ok = mayShare(row.t, row.r, active, null);
+    if (!ok) ignored++;
+    return ok;
+  });
+  if (ignored && __DEV__) {
+    console.warn(`sync: ignored ${ignored} rows of profiles not shared with ${peerId}`);
+  }
+  if (!allowed.length) return { applied: 0, ignored };
+  const deletedFiles: string[] = [];
+  const newProfiles: string[] = [];
+  const applied = write((w) => {
+    let count = 0;
+    for (const { t, r } of allowed) {
+      const table = SYNCED_TABLES[t] as AnyTable | undefined;
+      if (!table) continue;
+      const local = w.tx
+        .select({
+          updatedAt: table.updatedAt,
+          updatedBy: table.updatedBy,
+          deletedAt: table.deletedAt,
+        })
+        .from(table)
+        .where(eq(table.id, r.id))
+        .get();
+      if (!shouldApply(local, r)) continue;
+      // Only known columns: a newer phone may send fields this one doesn't have.
+      const values: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(r)) {
+        if (COLUMNS[t].has(key) && key !== 'localSeq') values[key] = value;
+      }
+      values.localSeq = w.nextSeq();
+      const { id: _id, ...update } = values;
+      w.tx
+        .insert(table)
+        .values(values as never)
+        .onConflictDoUpdate({ target: table.id, set: update as never })
+        .run();
+      if (t === 'profiles' && local == null && r.deletedAt == null) newProfiles.push(r.id);
+      if (t === 'photos' && r.deletedAt != null && typeof r.fileName === 'string') {
+        deletedFiles.push(r.fileName);
+      }
+      count++;
+    }
+    const max = maxUpdatedAt(allowed);
+    if (max) w.observe(max);
+    return count;
+  });
+  for (const id of newProfiles) dedupeReceivedProfile(id);
+  // A file deleted on the other phone goes here too.
+  for (const name of deletedFiles) {
+    const file = photoFile(name);
+    if (file.exists) file.delete();
+  }
+  return { applied, ignored };
+}
+
+export function createSqliteStore(): RelayStore {
   return {
     deviceId: currentDeviceId(),
 
@@ -118,63 +202,7 @@ export function createSqliteStore(): SyncStore {
     },
 
     apply(peerId, rows) {
-      const active = activeProfiles(readShares(peerId));
-      let ignored = 0;
-      const allowed = rows.filter((row) => {
-        const ok = mayShare(row.t, row.r, active, null);
-        if (!ok) ignored++;
-        return ok;
-      });
-      if (ignored && __DEV__) {
-        console.warn(`sync: ignored ${ignored} rows of profiles not shared with ${peerId}`);
-      }
-      if (!allowed.length) return { applied: 0, ignored };
-      const deletedFiles: string[] = [];
-      const newProfiles: string[] = [];
-      const applied = write((w) => {
-        let count = 0;
-        for (const { t, r } of allowed) {
-          const table = SYNCED_TABLES[t] as AnyTable | undefined;
-          if (!table) continue;
-          const local = w.tx
-            .select({
-              updatedAt: table.updatedAt,
-              updatedBy: table.updatedBy,
-              deletedAt: table.deletedAt,
-            })
-            .from(table)
-            .where(eq(table.id, r.id))
-            .get();
-          if (!shouldApply(local, r)) continue;
-          // Only known columns: a newer phone may send fields this one doesn't have.
-          const values: Record<string, unknown> = {};
-          for (const [key, value] of Object.entries(r)) {
-            if (COLUMNS[t].has(key) && key !== 'localSeq') values[key] = value;
-          }
-          values.localSeq = w.nextSeq();
-          const { id: _id, ...update } = values;
-          w.tx
-            .insert(table)
-            .values(values as never)
-            .onConflictDoUpdate({ target: table.id, set: update as never })
-            .run();
-          if (t === 'profiles' && local == null && r.deletedAt == null) newProfiles.push(r.id);
-          if (t === 'photos' && r.deletedAt != null && typeof r.fileName === 'string') {
-            deletedFiles.push(r.fileName);
-          }
-          count++;
-        }
-        const max = maxUpdatedAt(allowed);
-        if (max) w.observe(max);
-        return count;
-      });
-      for (const id of newProfiles) dedupeReceivedProfile(id);
-      // A file deleted on the other phone goes here too.
-      for (const name of deletedFiles) {
-        const file = photoFile(name);
-        if (file.exists) file.delete();
-      }
-      return { applied, ignored };
+      return whileMerging(() => applyRows(peerId, rows));
     },
 
     receivedSeq(peerId) {
@@ -242,6 +270,63 @@ export function createSqliteStore(): SyncStore {
       if (target.exists) target.delete();
       temp.moveSync(target);
       return true;
+    },
+
+    sentSeq: readSentSeq,
+
+    relayState: readRelayState,
+
+    saveRelayState(peerId, state) {
+      const value = JSON.stringify(state);
+      db.insert(relayPeers)
+        .values({ peerId, state: value })
+        .onConflictDoUpdate({ target: relayPeers.peerId, set: { state: value } })
+        .run();
+    },
+
+    fileSource(peerId, id) {
+      const row = db.select().from(photos).where(eq(photos.id, id)).get();
+      if (!row || row.deletedAt != null) return null;
+      if (!activeProfiles(readShares(peerId)).has(row.profileId)) return null;
+      const file = photoFile(row.fileName);
+      return file.exists ? { ref: file.uri, size: file.size } : null;
+    },
+
+    // `body` is the file the relay link wrote the chunk to.
+    async saveFileChunk(id, index, total, body) {
+      const parts = relayPartsDirectory();
+      const part = (i: number) => new File(parts, `${id}.${i}`);
+      const incoming = new File(body);
+      if (!incoming.exists) return 'bad';
+      const target = part(index);
+      if (target.exists) target.delete();
+      incoming.moveSync(target);
+      const all = Array.from({ length: total }, (_, i) => part(i));
+      if (!all.every((f) => f.exists)) return 'partial';
+      const row = db
+        .select()
+        .from(photos)
+        .where(and(eq(photos.id, id), isNull(photos.deletedAt)))
+        .get();
+      try {
+        if (!row) return 'bad';
+        const temp = new File(photosDirectory(), `${row.fileName}.part`);
+        if (temp.exists) temp.delete();
+        await Net.joinFiles(
+          all.map((f) => f.uri),
+          temp.uri,
+        );
+        if ((await temp.digest('SHA-256')) !== row.sha256) {
+          temp.delete();
+          return 'bad';
+        }
+        const file = photoFile(row.fileName);
+        if (file.exists) file.delete();
+        temp.moveSync(file);
+        return 'done';
+      } finally {
+        for (const f of all) if (f.exists) f.delete();
+      }
     },
   };
 }

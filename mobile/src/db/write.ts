@@ -127,6 +127,20 @@ export function write<T>(fn: (w: Writer) => T): T {
   return result;
 }
 
+let merging = 0;
+
+/** Rows merged from another phone: listeners can tell them from local edits. */
+export function whileMerging<T>(fn: () => T): T {
+  merging++;
+  try {
+    return fn();
+  } finally {
+    merging--;
+  }
+}
+
+export const isMerging = () => merging > 0;
+
 /** For local-only changes (device prefs) that should still trigger listeners. */
 export function notifyDataWritten(): void {
   for (const listener of listeners) listener();

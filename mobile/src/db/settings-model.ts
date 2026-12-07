@@ -26,6 +26,10 @@ export type Settings = {
   widgetProfile: string;
   appLock: boolean;
   appLockBiometric: boolean;
+  /** Relay server for internet sync; '' = Wi-Fi only. */
+  relayServer: string;
+  /** The person typed or cleared the address; one from another phone never replaces it. */
+  relayServerByUser: boolean;
 };
 
 export type SettingKey = keyof Settings;
@@ -43,6 +47,8 @@ export const DEFAULT_SETTINGS: Settings = {
   widgetProfile: 'all',
   appLock: false,
   appLockBiometric: false,
+  relayServer: '',
+  relayServerByUser: false,
 };
 
 const isIntInRange = (min: number, max: number) => (v: unknown) =>
@@ -64,6 +70,8 @@ const validators: { [K in SettingKey]: (v: unknown) => v is Settings[K] } = {
   widgetProfile: (v): v is string => typeof v === 'string' && v.length > 0,
   appLock: (v): v is boolean => typeof v === 'boolean',
   appLockBiometric: (v): v is boolean => typeof v === 'boolean',
+  relayServer: (v): v is string => typeof v === 'string' && v.length <= 300,
+  relayServerByUser: (v): v is boolean => typeof v === 'boolean',
 };
 
 export function isSettingKey(key: string): key is SettingKey {
