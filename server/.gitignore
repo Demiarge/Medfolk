@@ -1,0 +1,14 @@
+node_modules/
+
+# wrangler local state and secrets
+.wrangler/
+.dev.vars
+.dev.vars.*
+.env
+.env.*
+
+# Node server data (SQLite file and its -wal / -shm)
+*.db
+*.db-*
+
+*.log

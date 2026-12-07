@@ -1,57 +1,4 @@
-# Learn more https://docs.github.com/en/get-started/getting-started-with-git/ignoring-files
-
-# dependencies
-node_modules/
-
-# Expo
-.expo/
-dist/
-web-build/
-expo-env.d.ts
-
-# generated native folders (rebuilt by `npx expo prebuild`)
-/ios
-/android
-
-# Native build outputs and signing keys
-/release/
-modules/*/android/build/
-modules/*/android/.gradle/
-modules/*/android/.cxx/
-.gradle/
-.kotlin/
-*.orig.*
-*.jks
-*.keystore
-*.p8
-*.p12
-*.key
-*.pem
-*.mobileprovision
-*.apk
-*.aab
-credentials.json
-
-# Metro
-.metro-health-check*
-
-# logs
-*.log
-npm-debug.*
-yarn-debug.*
-yarn-error.*
-
-# env files
-.env
-.env*
-
-# typescript
-*.tsbuildinfo
-
-# test coverage
-coverage/
-
-
+# The app (mobile/) and the relay server (server/) have their own ignore files.
 
 # OS files
 .DS_Store
@@ -59,9 +6,4 @@ Thumbs.db
 desktop.ini
 
 
-
-
-# tests that need files kept only on this PC
-*.local.test.ts
-
-
+/node_modules/
