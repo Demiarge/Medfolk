@@ -1,0 +1,29 @@
+{
+  // Medfolk relay on Cloudflare Workers Free: one Worker plus a SQLite-backed Durable Object
+  // per mailbox. No account id or domain here: `wrangler deploy` asks you to log in, and a
+  // custom domain is added in the Cloudflare dashboard.
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "medfolk-relay",
+  "main": "src/cloudflare.ts",
+  "compatibility_date": "2026-12-01",
+
+  "durable_objects": {
+    "bindings": [{ "name": "MAILBOX", "class_name": "Mailbox" }]
+  },
+  "exports": {
+    "Mailbox": { "type": "durable-object", "storage": "sqlite" }
+  },
+
+  // Days before undelivered packets are deleted. Change it here and deploy again: a deploy
+  // replaces variables set in the dashboard.
+  "vars": {
+    "EXPIRY_DAYS": "10"
+  },
+
+  // Served at https://medfolk-relay.<your-subdomain>.workers.dev; no per-version preview URLs.
+  "workers_dev": true,
+  "preview_urls": false,
+
+  // No request logs (they'd hold IP addresses and times).
+  "observability": { "enabled": false }
+}
