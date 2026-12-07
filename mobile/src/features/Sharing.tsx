@@ -128,13 +128,17 @@ function answerShare(row: ShareRow, accept: boolean) {
   requestSync(row.peerId);
 }
 
+const isPrompt = (r: ShareRow) =>
+  (r.state === 'offer_in' && r.notify == null) || r.state === 'unshared_in';
+
+/** Whether SharePrompts is showing something; other prompts wait for it. */
+export const hasSharePrompt = (rows: readonly ShareRow[]) => rows.some(isPrompt);
+
 /** Offers and unshares from other phones, asked one at a time anywhere in the app. */
 export function SharePrompts() {
   const rows = useShareRows();
   const peers = usePeers();
-  const prompt = rows.find(
-    (r) => (r.state === 'offer_in' && r.notify == null) || r.state === 'unshared_in',
-  );
+  const prompt = rows.find(isPrompt);
   const phone = prompt ? (peers.find((p) => p.deviceId === prompt.peerId)?.name ?? '') : '';
 
   if (prompt?.state === 'offer_in') {

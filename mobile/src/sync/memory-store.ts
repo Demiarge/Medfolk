@@ -93,7 +93,9 @@ export class MemoryStore implements RelayStore {
   changesSince(peerId: string, after: number, limit: number) {
     const { active, pharmacies } = this.filter(peerId);
     const scanned = [...this.rows.values()].filter((r) => r.seq > after);
-    return this.batch(scanned, limit, after, (s) => mayShare(s.t, s.row, active, pharmacies));
+    return this.batch(scanned, limit, after, (s) =>
+      mayShare(s.t, s.row, active, pharmacies, peerId),
+    );
   }
 
   backfillRows(
@@ -106,7 +108,9 @@ export class MemoryStore implements RelayStore {
     const prices = [...this.rows.values()].filter((r) => r.t === 'price_entries').map((r) => r.row);
     const pharmacies = allowedPharmacies(prices, profiles);
     const scanned = [...this.rows.values()].filter((r) => r.seq > afterSeq && r.seq <= upTo);
-    return this.batch(scanned, limit, afterSeq, (s) => mayShare(s.t, s.row, profiles, pharmacies));
+    return this.batch(scanned, limit, afterSeq, (s) =>
+      mayShare(s.t, s.row, profiles, pharmacies, peerId),
+    );
   }
 
   apply(peerId: string, incoming: WireRow[]) {

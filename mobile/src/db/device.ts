@@ -23,6 +23,17 @@ async function readKey(key: string): Promise<string | undefined> {
   }
 }
 
+/** This phone's name as paired phones see it; '' before ensureDeviceIdentity ran. */
+export function readDeviceName(): string {
+  const raw = db.select().from(appSettings).where(eq(appSettings.key, DEVICE_NAME_KEY)).get();
+  try {
+    const value: unknown = raw ? JSON.parse(raw.value) : null;
+    return typeof value === 'string' ? value : '';
+  } catch {
+    return '';
+  }
+}
+
 export async function ensureDeviceIdentity(): Promise<DeviceIdentity> {
   const existingId = await readKey(DEVICE_ID_KEY);
   const existingName = await readKey(DEVICE_NAME_KEY);

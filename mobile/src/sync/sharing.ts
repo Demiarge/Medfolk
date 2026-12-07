@@ -64,14 +64,19 @@ export function allowedPharmacies(
   return ids;
 }
 
-/** Whether this row may go to (or come from) a peer with these shared profiles. */
+/**
+ * Whether this row may go to (or come from) a peer with these shared profiles. `to` =
+ * the peer it would go to: a removal request never goes to the phone it is about.
+ */
 export function mayShare(
   t: SyncedTableName,
   r: Record<string, unknown>,
   active: ReadonlySet<string>,
   pharmacies: ReadonlySet<string> | null,
+  to?: string,
 ): boolean {
   if (t === 'pharmacies') return pharmacies == null || pharmacies.has(r.id as string);
+  if (t === 'removal_requests' && to != null && r.targetId === to) return false;
   const profileId = rowProfileId(t, r);
   return profileId != null && active.has(profileId);
 }

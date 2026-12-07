@@ -19,6 +19,7 @@ import {
   PRESCRIPTION_STATUSES,
   PROFILE_COLORS,
   REMINDER_STYLES,
+  REMOVAL_ANSWERS,
   SHARE_STATES,
 } from '../domain/constants';
 
@@ -296,6 +297,43 @@ export const emergencyInfo = sqliteTable(
   (t) => [index('emergency_info_local_seq').on(t.localSeq)],
 );
 
+// Which phones have a copy of a profile. id = `${profileId}:${deviceId}`; each phone
+// writes only its own rows, so they never conflict.
+export const profileHolders = sqliteTable(
+  'profile_holders',
+  {
+    ...syncColumns(),
+    profileId: text('profile_id').notNull(),
+    deviceId: text('device_id').notNull(),
+    deviceName: text('device_name').notNull(),
+    /** JSON array of the device ids this phone shares the profile with. */
+    links: text('links').notNull().default('[]'),
+    /** Local date of its last sync; changes at most once a day so phones don't ping-pong. */
+    syncedOn: text('synced_on'),
+  },
+  (t) => [
+    index('profile_holders_local_seq').on(t.localSeq),
+    index('profile_holders_profile').on(t.profileId),
+  ],
+);
+
+// "Please stop sharing this profile with that phone", asked of a phone that shares it.
+// Never sent to the phone it is about (see mayShare in sync/sharing.ts).
+export const removalRequests = sqliteTable(
+  'removal_requests',
+  {
+    ...syncColumns(),
+    profileId: text('profile_id').notNull(),
+    targetId: text('target_id').notNull(),
+    askedId: text('asked_id').notNull(),
+    byId: text('by_id').notNull(),
+    byName: text('by_name').notNull(),
+    answer: text('answer', { enum: REMOVAL_ANSWERS }),
+    answeredAt: integer('answered_at'),
+  },
+  (t) => [index('removal_requests_local_seq').on(t.localSeq)],
+);
+
 // Order matters: sync applies tables in this order.
 export const SYNCED_TABLES = {
   profiles,
@@ -312,6 +350,8 @@ export const SYNCED_TABLES = {
   photos,
   appointments,
   emergency_info: emergencyInfo,
+  profile_holders: profileHolders,
+  removal_requests: removalRequests,
 } as const;
 export type SyncedTableName = keyof typeof SYNCED_TABLES;
 

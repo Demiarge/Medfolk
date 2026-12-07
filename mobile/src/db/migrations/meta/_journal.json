@@ -36,6 +36,13 @@
       "when": 1796645852629,
       "tag": "0004_next_ultimates",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796672669705,
+      "tag": "0005_breezy_ares",
+      "breakpoints": true
     }
   ]
 }

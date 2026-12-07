@@ -92,6 +92,7 @@ function pharmaciesFor(profiles: ReadonlySet<string>) {
 }
 
 function batch(
+  peerId: string,
   after: number,
   upTo: number,
   limit: number,
@@ -101,7 +102,7 @@ function batch(
   const { page, more } = scan(after, upTo, limit);
   return {
     rows: page
-      .filter((s) => mayShare(s.t, s.row, profiles, pharmacies))
+      .filter((s) => mayShare(s.t, s.row, profiles, pharmacies, peerId))
       .map((s) => toWire(s.t, s.row)),
     lastSeq: page.length ? page[page.length - 1]!.seq : after,
     more,
@@ -194,11 +195,17 @@ export function createSqliteStore(): RelayStore {
     deviceId: currentDeviceId(),
 
     changesSince(peerId, after, limit) {
-      return batch(after, Number.MAX_SAFE_INTEGER, limit, activeProfiles(readShares(peerId)));
+      return batch(
+        peerId,
+        after,
+        Number.MAX_SAFE_INTEGER,
+        limit,
+        activeProfiles(readShares(peerId)),
+      );
     },
 
-    backfillRows(_peerId, profiles, afterSeq, upTo, limit) {
-      return batch(afterSeq, upTo, limit, profiles);
+    backfillRows(peerId, profiles, afterSeq, upTo, limit) {
+      return batch(peerId, afterSeq, upTo, limit, profiles);
     },
 
     apply(peerId, rows) {

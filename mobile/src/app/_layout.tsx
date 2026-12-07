@@ -16,6 +16,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { setProfileFilter } from '@/components/ProfileSwitcher';
 import { PairConfirm } from '@/components/PairConfirm';
 import { LockGate } from '@/features/AppLockUI';
+import { RemovalPrompt } from '@/features/Holders';
 import { SharePrompts } from '@/features/Sharing';
 import { StartupError } from '@/components/StartupError';
 import { db } from '@/db/client';
@@ -162,6 +163,7 @@ export default function RootLayout() {
         )}
         {failure ? null : <PairConfirm />}
         {failure ? null : <SharePrompts />}
+        {failure ? null : <RemovalPrompt />}
         {failure ? null : <LockGate />}
       </AppThemeProvider>
     </GestureHandlerRootView>

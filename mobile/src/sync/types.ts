@@ -4,7 +4,7 @@ import type { RowVersion } from './hlc';
 import type { ControlItem, ShareChange, ShareRow } from './sharing';
 
 /** Bump when a synced table's columns change; phones on different versions won't sync. */
-export const SYNC_SCHEMA_VERSION = 3;
+export const SYNC_SCHEMA_VERSION = 4;
 
 export type WireRow = {
   t: SyncedTableName;

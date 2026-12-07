@@ -79,5 +79,8 @@ export type PrescriptionStatus = (typeof PRESCRIPTION_STATUSES)[number];
 export const SHARE_STATES = ['offer_out', 'offer_in', 'active', 'unshared_in'] as const;
 export type ShareState = (typeof SHARE_STATES)[number];
 
+export const REMOVAL_ANSWERS = ['removed', 'kept'] as const;
+export type RemovalAnswer = (typeof REMOVAL_ANSWERS)[number];
+
 export const APPEARANCES = ['system', 'light', 'dark'] as const;
 export type Appearance = (typeof APPEARANCES)[number];

@@ -1,4 +1,5 @@
 import { ensureDeviceIdentity } from '@/db/device';
+import { startHolderUpkeep } from '@/db/repos/holders';
 import { loadSettings } from '@/db/settings';
 import { initWriter, onDataWritten } from '@/db/write';
 import { refreshCalendarExport } from '@/features/calendar-export';
@@ -7,6 +8,7 @@ import { refreshWidget } from '@/features/widget';
 import { useSettingsStore } from '@/state/settings-store';
 
 let unsubscribe: (() => void) | null = null;
+let stopHolders: (() => void) | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let slowTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -43,4 +45,6 @@ export async function bootstrap(): Promise<void> {
   unsubscribe?.();
   unsubscribe = onDataWritten(scheduleRefresh);
   refreshOutside();
+  stopHolders?.();
+  stopHolders = startHolderUpkeep();
 }

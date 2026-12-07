@@ -24,6 +24,7 @@ import {
 import { setLocalAvatar, updateProfile } from '@/db/repos/profiles';
 import { AvatarPicker } from '@/features/AvatarPicker';
 import { dial } from '@/features/CareForms';
+import { useHolderSummary } from '@/features/Holders';
 import { deleteLocalFile, saveLocalAvatar } from '@/features/photos';
 import { useVisitWhen } from '@/features/Prescriptions';
 import { makeDoctorReport } from '@/features/report';
@@ -33,7 +34,8 @@ import { showSnackbar } from '@/state/ui-store';
 import { strings } from '@/strings';
 import { icons, useAppTheme, type IconName } from '@/theme';
 
-export type ProfilePart = 'visits' | 'doctors' | 'clinics' | 'prescriptions' | 'settings';
+export type ProfilePart =
+  'visits' | 'doctors' | 'clinics' | 'prescriptions' | 'phones' | 'settings';
 
 function RenameSheet({
   name,
@@ -90,6 +92,7 @@ export function ProfileDetails({ id }: { id: string }) {
   const prescriptions = usePrescriptions(id).filter((p) => p.status === 'active');
   const visitWhen = useVisitWhen();
   const emergency = useEmergency(id);
+  const phones = useHolderSummary(id);
 
   if (!profile) {
     return <EmptyState icon={icons.profiles} title={strings.profiles.notFound} hint="" />;
@@ -225,6 +228,7 @@ export function ProfileDetails({ id }: { id: string }) {
         strings.report.hint,
         openReport,
       )}
+      {line(icons.holders, strings.holders.title, phones, () => openPart('phones'))}
       <ListRow
         icon={icons.settings}
         title={strings.profiles.settingsTitle(profile.name)}

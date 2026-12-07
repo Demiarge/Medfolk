@@ -448,6 +448,36 @@ describe('per-profile sharing', () => {
     expect(a.get('dose_logs', 'd1')).toBeDefined();
   });
 
+  it('spreads who-has-it rows, but never sends a removal request to its target', async () => {
+    const a = phone('A');
+    const b = phone('B');
+    const c = phone('C');
+    shareBoth(a, b, ['p1']);
+    shareBoth(b, c, ['p1']);
+    a.edit('profiles', 'p1', { name: 'Father' });
+    a.edit('profile_holders', 'p1:A', { deviceId: 'A', deviceName: 'A', links: '["B"]' });
+    c.edit('profile_holders', 'p1:C', { deviceId: 'C', deviceName: 'C', links: '["B"]' });
+    await sync(b, c, false);
+    await sync(a, b, false);
+    await sync(b, c, false);
+    expect(a.get('profile_holders', 'p1:C')?.deviceName).toBe('C');
+    expect(c.get('profile_holders', 'p1:A')?.deviceName).toBe('A');
+
+    a.edit('removal_requests', 'r1', { targetId: 'C', askedId: 'B', byId: 'A', byName: 'A' });
+    await sync(a, b, false);
+    await sync(b, c, false);
+    expect(b.get('removal_requests', 'r1')?.askedId).toBe('B');
+    expect(c.get('removal_requests', 'r1')).toBeUndefined();
+
+    // A later phone that shares with B gets it in the backfill, C still doesn't.
+    const d = phone('D');
+    shareBoth(b, d, ['p1']);
+    await sync(b, d, false);
+    expect(d.get('removal_requests', 'r1')).toBeDefined();
+    await sync(c, d, false);
+    expect(c.get('removal_requests', 'r1')).toBeUndefined();
+  });
+
   it('sends files only for shared profiles', async () => {
     const a = phone('A');
     const b = phone('B');

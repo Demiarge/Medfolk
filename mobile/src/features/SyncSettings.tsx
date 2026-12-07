@@ -27,6 +27,7 @@ import type { RelayPeerState } from '@/sync/relay';
 import { parseRelayAddress } from '@/sync/relay-http';
 import { syncWith, unpair } from '@/sync/wifi';
 
+import { OtherPhones, useIndirectThrough, useLastSynced } from './Holders';
 import { setProfileShared, useShareRows } from './Sharing';
 import { icons, useAppTheme } from '@/theme';
 
@@ -217,6 +218,7 @@ function ServerSheet({ visible, onDismiss }: { visible: boolean; onDismiss: () =
 function PeerShares({ peerId }: { peerId: string }) {
   const profiles = useProfiles();
   const rows = useShareRows().filter((r) => r.peerId === peerId);
+  const indirect = useIndirectThrough();
   return (
     <View>
       <AppText variant="label-md" tone="variant">
@@ -226,6 +228,7 @@ function PeerShares({ peerId }: { peerId: string }) {
         const row = rows.find((r) => r.profileId === p.id);
         const stopping = row?.notify === 'unshare' || row?.notify === 'decline';
         const on = !stopping && (row?.state === 'active' || row?.state === 'offer_out');
+        const through = on ? null : indirect(p.id, peerId);
         return (
           <SwitchRow
             key={p.id}
@@ -235,7 +238,9 @@ function PeerShares({ peerId }: { peerId: string }) {
                 ? strings.share.waitingShort
                 : on
                   ? strings.share.on
-                  : strings.share.off
+                  : through
+                    ? strings.holders.offButHas(through)
+                    : strings.share.off
             }
             value={on}
             onValueChange={(next) => setProfileShared(p.id, p.name, peerId, next)}
@@ -249,7 +254,6 @@ function PeerShares({ peerId }: { peerId: string }) {
 export function SyncSettings() {
   const router = useRouter();
   const theme = useAppTheme();
-  const f = useFormatters();
   const peers = usePeers();
   const nearby = useSyncStore((s) => s.nearby);
   const syncing = useSyncStore((s) => s.syncing);
@@ -266,18 +270,8 @@ export function SyncSettings() {
 
   const busy = (p: Peer) => !!syncing[p.deviceId] || !!relayBusy[p.deviceId];
 
-  const lastSynced = (p: Peer) => {
-    if (busy(p)) return strings.sync.syncing;
-    if (!p.lastSyncAt) return strings.sync.neverSynced;
-    const day = todayLocal(p.lastSyncAt);
-    const when =
-      day === todayLocal()
-        ? f.clock(p.lastSyncAt)
-        : `${formatRelativeDate(day)}, ${f.clock(p.lastSyncAt)}`;
-    return p.lastSyncVia
-      ? strings.sync.lastSyncedVia(when, p.lastSyncVia)
-      : strings.sync.lastSynced(when);
-  };
+  const syncedText = useLastSynced();
+  const lastSynced = (p: Peer) => (busy(p) ? strings.sync.syncing : syncedText(p));
 
   // Only for phones that use the server too: silence or a version problem there.
   const relayNote = (p: Peer): string | null => {
@@ -348,6 +342,7 @@ export function SyncSettings() {
         }
         onPress={() => setServerOpen(true)}
       />
+      <OtherPhones />
       <InfoBox title={strings.sync.limitsTitle} lines={strings.sync.limits} />
       <ServerSheet visible={serverOpen} onDismiss={() => setServerOpen(false)} />
 

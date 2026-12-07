@@ -1,5 +1,10 @@
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 const pair = (one: string, many: string): [string, string] => [one, many];
+/** "A", "A and B", "A, B and C" */
+const names = (list: readonly string[]) =>
+  list.length < 2
+    ? (list[0] ?? '')
+    : `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}`;
 
 export const en = {
   appName: 'Medfolk',
@@ -583,6 +588,42 @@ export const en = {
     shareWith: 'Share with…',
     deleteSharedBody: (phones: string) =>
       `It is shared with ${phones}. Deleting it there too: their medicines, doses and files will be removed on those phones as well.`,
+  },
+  holders: {
+    title: 'Phones with this profile',
+    onlyHere: 'Only on this phone',
+    none: 'Only this phone has this profile. To share it, open the profile’s settings.',
+    intro:
+      'Every phone with a copy of this profile. Phones you aren’t paired with get it through another phone.',
+    names,
+    paired: 'Paired',
+    through: (phones: readonly string[]) => `Through ${names(phones)}`,
+    syncedToday: 'Last synced today',
+    syncedYesterday: 'Last synced yesterday',
+    syncedOn: (date: string) => `Last synced ${date}`,
+    otherGroup: 'Other phones with your profiles',
+    otherHint: 'Not paired with this phone. They get your profiles through another phone.',
+    offButHas: (phones: readonly string[]) => `Not shared · has it through ${names(phones)}`,
+    viewOnly:
+      'This phone isn’t paired with yours, so only the phones that share the profile with it can stop sharing. You can ask them.',
+    noOneToAsk: 'None of the phones that share it with this phone can be reached from here.',
+    requestRemoval: 'Request removal',
+    requestTitle: (asked: readonly string[], profiles: readonly string[], target: string) =>
+      `Ask ${names(asked)} to stop sharing ${names(profiles)} with ${target}?`,
+    requestBody: (target: string) =>
+      `They get a message at the next sync and decide. If they agree, ${target} stops getting updates. The copy already on ${target} stays there; Medfolk can’t delete it.`,
+    requested: 'Request sent',
+    waiting: (phone: string) => `Asked ${phone} · waiting for an answer`,
+    removed: (phone: string) => `${phone} stopped sharing`,
+    kept: (phone: string) => `${phone} kept sharing`,
+    stopSharing: 'Stop sharing',
+    keepSharing: 'Keep sharing',
+    stopTitle: (profile: string, phone: string) => `Stop sharing “${profile}” with ${phone}?`,
+    stopBody:
+      'This profile stops syncing with that phone. The copy already on it stays there; Medfolk can’t delete it.',
+    askTitle: (profile: string, phone: string) => `Stop sharing “${profile}” with ${phone}?`,
+    askBody: (by: string, phone: string) =>
+      `${by} asked for this. If you stop, ${phone} gets no more updates of this profile. Its copy stays on ${phone}.`,
   },
   care: {
     doctors: 'Doctors',
