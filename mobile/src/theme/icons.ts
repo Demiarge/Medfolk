@@ -44,6 +44,8 @@ export const icons = {
   whatsapp: 'whatsapp',
   email: 'email-outline',
   website: 'web',
+  github: 'github',
+  openLink: 'open-in-new',
   otherContact: 'card-text-outline',
   copy: 'content-copy',
   share: 'share-variant-outline',

@@ -1,6 +1,6 @@
 import Constants from 'expo-constants';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Linking, View } from 'react-native';
 
 import { AppIcon } from '@/components/AppIcon';
 import { AppText } from '@/components/AppText';
@@ -8,6 +8,7 @@ import { FormSection } from '@/components/Fields';
 import { ListRow } from '@/components/ListRow';
 import { Screen } from '@/components/Screen';
 import { Sheet } from '@/components/Sheet';
+import { showSnackbar } from '@/state/ui-store';
 import { strings } from '@/strings';
 import { icons, useAppTheme } from '@/theme';
 
@@ -33,6 +34,21 @@ export default function AboutScreen() {
           subtitle={strings.about.licenseHint}
           trailing={<AppIcon name={icons.chevronRight} color={theme.colors.onSurfaceVariant} />}
           onPress={() => setLicense(true)}
+        />
+      </FormSection>
+
+      <FormSection title={strings.about.source}>
+        <ListRow
+          icon={icons.github}
+          title={strings.about.source}
+          subtitle={strings.about.sourceHint}
+          trailing={<AppIcon name={icons.openLink} color={theme.colors.onSurfaceVariant} />}
+          role="link"
+          onPress={() =>
+            void Linking.openURL(strings.about.sourceUrl).catch(() =>
+              showSnackbar(strings.about.cantOpen),
+            )
+          }
         />
       </FormSection>
 
