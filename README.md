@@ -9,6 +9,28 @@ server that you host yourself. No account, no analytics, no ads.
 
 Medfolk reminds and records. It never suggests doses or gives medical advice.
 
+<p>
+  <img src=".github/screenshots/today.webp" width="250" alt="Today: the morning doses for Father, one marked taken">
+  <img src=".github/screenshots/medicines.webp" width="250" alt="Medicines grouped by prescription, with days of stock left and a low stock badge">
+  <img src=".github/screenshots/calendar.webp" width="250" alt="Calendar for one profile: a dot per day for taken, partly taken or missed doses">
+  <img src=".github/screenshots/profile.webp" width="250" alt="A profile with emergency info, the next doctor visit and a call button">
+  <img src=".github/screenshots/spending.webp" width="250" alt="Monthly spending in Taka, by profile and by medicine">
+  <img src=".github/screenshots/medicines-dark.webp" width="250" alt="Medicines in the dark theme">
+</p>
+
+<details>
+<summary>More screenshots</summary>
+<p>
+  <img src=".github/screenshots/medicine-details.webp" width="250" alt="One medicine: schedule, course, stock left and the lowest price paid">
+  <img src=".github/screenshots/medicine-form.webp" width="250" alt="Adding a medicine: type, strength and a 1 + 0 + 1 dose pattern">
+  <img src=".github/screenshots/prescription.webp" width="250" alt="A prescription with its doctor, clinic, photos and the next revisit">
+  <img src=".github/screenshots/sync.webp" width="250" alt="Sync settings: pair a phone, optional sync over the internet, how sync works">
+  <img src=".github/screenshots/settings.webp" width="250" alt="Settings: reminders, currency, sync, backup, app lock, widget">
+</p>
+</details>
+
+<sub>Screenshots use made-up demo data.</sub>
+
 ## Features
 
 - Today view with dose reminders (taken, skipped, missed, snooze)
